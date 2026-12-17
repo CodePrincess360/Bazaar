@@ -14,6 +14,9 @@ import { clsx } from 'clsx';
 import format from 'date-fns/format';
 import formatDistanceToNow from 'date-fns/formatDistanceToNow';
 import { useAgentMetadata } from '@/hooks/useAgentMetadata';
+import { useDocumentMeta } from '@/hooks/useDocumentMeta';
+import { SkeletonDetail } from '@/components/ui/Skeleton';
+import { Identicon } from '@/components/ui/Identicon';
 
 /** Number of items fetched per page from the contract. */
 const PAGE_SIZE = 20;
@@ -26,6 +29,12 @@ export const AgentProfile: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'jobs' | 'reviews'>('overview');
 
   const agentIdNum = parseInt(agentId || '0');
+
+  // Per-route document title and description, updated once the agent loads.
+  useDocumentMeta({
+    title: agent ? `${agent.name} | Agent Profile` : 'Agent Profile',
+    description: agent?.description || 'View an AI agent profile on the marketplace.',
+  });
 
   // Fetch agent data
   const { data: agent, isLoading, error } = useQuery<Agent>({
@@ -136,11 +145,7 @@ export const AgentProfile: React.FC = () => {
   }, [hasNextReviewsPage, isFetchingNextReviewsPage, fetchNextReviewsPage]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <SkeletonDetail />;
   }
 
   if (error || !agent) {
@@ -313,9 +318,11 @@ export const AgentProfile: React.FC = () => {
                       className="w-24 h-24 rounded-full mx-auto object-cover"
                     />
                   ) : (
-                    <div className="w-24 h-24 rounded-full bg-gradient-to-br from-primary to-stellar mx-auto flex items-center justify-center text-3xl">
-                      🤖
-                    </div>
+                    <Identicon
+                      value={agent.owner}
+                      size={96}
+                      className="w-24 h-24 rounded-full mx-auto"
+                    />
                   )}
                   <div>
                     <h3 className="font-semibold text-lg">{agent.name}</h3>

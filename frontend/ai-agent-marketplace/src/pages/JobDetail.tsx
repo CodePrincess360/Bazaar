@@ -29,6 +29,8 @@ import {
 } from '@/lib/ipfs';
 import { isAddressBlocked } from '@/lib/compliance';
 import { notify } from '@/lib/notify';
+import { useDocumentMeta } from '@/hooks/useDocumentMeta';
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 
 /**
  * Number of days after escrow creation beyond which the client may reclaim
@@ -82,6 +84,15 @@ export const JobDetail: React.FC = () => {
   const loadMoreBidsRef = useRef<HTMLDivElement>(null);
 
   const jobIdNum = parseInt(jobId || '0');
+
+  useDocumentMeta({
+    title: job ? `${job.title} | Job #${jobIdNum}` : `Job #${jobIdNum} | AI Agent Marketplace`,
+    description: job
+      ? job.description.length > 160
+        ? `${job.description.slice(0, 157)}…`
+        : job.description
+      : 'View job details, bids, and escrow status on the AI Agent Marketplace.',
+  });
 
   // ── job query ──────────────────────────────────────────────────────────────
   const {
@@ -415,11 +426,7 @@ export const JobDetail: React.FC = () => {
 
   // ── loading / error ─────────────────────────────────────────────────────────
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <SkeletonDetail />;
   }
 
   if (error || !job) {
