@@ -17,6 +17,7 @@ const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m
 const Landing = lazy(() => import('./pages/Landing').then((m) => ({ default: m.Landing })));
 const Terms = lazy(() => import('./pages/Terms').then((m) => ({ default: m.Terms })));
 const Privacy = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.Privacy })));
+const Faq = lazy(() => import('./pages/Faq').then((m) => ({ default: m.Faq })));
 const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
 
 const Loading = () => (
@@ -110,6 +111,11 @@ function App() {
           <Route path="/privacy" element={
             <RouteShell name="/privacy">
               <Privacy />
+            </RouteShell>
+          } />
+          <Route path="/faq" element={
+            <RouteShell name="/faq">
+              <Faq />
             </RouteShell>
           } />
           <Route path="*" element={

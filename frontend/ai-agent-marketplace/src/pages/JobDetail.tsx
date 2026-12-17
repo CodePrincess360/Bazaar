@@ -29,8 +29,7 @@ import {
 } from '@/lib/ipfs';
 import { isAddressBlocked } from '@/lib/compliance';
 import { notify } from '@/lib/notify';
-import { useDocumentMeta } from '@/hooks/useDocumentMeta';
-import { SkeletonDetail } from '@/components/ui/Skeleton';
+import { ReportAbuse } from '@/components/ReportAbuse';
 
 /**
  * Number of days after escrow creation beyond which the client may reclaim
@@ -668,6 +667,9 @@ export const JobDetail: React.FC = () => {
               Reclaim Funds
             </Button>
           )}
+
+          {/* Report abuse — available regardless of wallet connection */}
+          <ReportAbuse targetType="job" targetId={String(jobIdNum)} />
         </div>
 
         {/* ── Review form (participants only, once, after completion) ── */}

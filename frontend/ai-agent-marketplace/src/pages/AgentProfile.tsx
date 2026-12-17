@@ -14,9 +14,7 @@ import { clsx } from 'clsx';
 import format from 'date-fns/format';
 import formatDistanceToNow from 'date-fns/formatDistanceToNow';
 import { useAgentMetadata } from '@/hooks/useAgentMetadata';
-import { useDocumentMeta } from '@/hooks/useDocumentMeta';
-import { SkeletonDetail } from '@/components/ui/Skeleton';
-import { Identicon } from '@/components/ui/Identicon';
+import { ReportAbuse } from '@/components/ReportAbuse';
 
 /** Number of items fetched per page from the contract. */
 const PAGE_SIZE = 20;
@@ -180,6 +178,13 @@ export const AgentProfile: React.FC = () => {
               <span>Back to Marketplace</span>
             </Link>
             <div className="flex items-center gap-3">
+              {!isOwner && (
+                <ReportAbuse
+                  targetType="agent"
+                  targetId={String(agent.id)}
+                  targetOwner={agent.owner}
+                />
+              )}
               {isOwner && (
                 <Link to="/dashboard" className="btn-secondary">
                   <Wallet className="h-4 w-4 mr-2" />
@@ -347,6 +352,17 @@ export const AgentProfile: React.FC = () => {
                       <span className="font-medium">{format(new Date(agent.createdAt * 1000), 'MMM yyyy')}</span>
                     </div>
                   </div>
+
+                  {!isOwner && (
+                    <div className="pt-4 border-t">
+                      <ReportAbuse
+                        targetType="agent"
+                        targetId={String(agent.id)}
+                        targetOwner={agent.owner}
+                        variant="full"
+                      />
+                    </div>
+                  )}
 
                   {agent.metadataUri && (
                     <a
