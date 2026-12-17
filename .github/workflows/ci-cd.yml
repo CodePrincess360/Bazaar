@@ -171,6 +171,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
         
+      - name: Accessibility regressions
+        run: pnpm exec vitest run src/components/ui/Button.a11y.test.tsx src/pages/Landing.a11y.test.tsx
+
       - name: TypeCheck
         run: pnpm tsc --noEmit
         
