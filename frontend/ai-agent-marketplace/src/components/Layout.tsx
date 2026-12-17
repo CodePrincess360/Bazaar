@@ -116,6 +116,8 @@ export const Layout: React.FC = () => {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onMouseEnter={() => prefetchPrimaryRoute(item.path)}
+                  onFocus={() => prefetchPrimaryRoute(item.path)}
                   className={({ isActive }) =>
                     `flex items-center space-x-1 text-sm font-medium transition-colors ${
                       isActive
@@ -183,6 +185,8 @@ export const Layout: React.FC = () => {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onMouseEnter={() => prefetchPrimaryRoute(item.path)}
+                  onFocus={() => prefetchPrimaryRoute(item.path)}
                   className={({ isActive }) =>
                     `flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-medium ${
                       isActive
