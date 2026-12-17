@@ -24,11 +24,32 @@ const rpcUrl = z
 
 const networkPassphrase = z.string().trim().min(1, 'must not be empty');
 
+const httpUrl = z
+  .string()
+  .trim()
+  .url('must be a valid URL')
+  .refine((value) => /^https?:\/\//.test(value), 'must use http(s)');
+
+/** Optional http(s) URL: empty string / undefined are allowed and normalized to undefined. */
+const optionalHttpUrl = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  httpUrl.optional(),
+);
+
+/** Optional email address: empty string / undefined are allowed and normalized to undefined. */
+const optionalEmail = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().trim().email('must be a valid email address').optional(),
+);
+
 export const envSchema = z.object({
   VITE_CONTRACT_ID: contractId,
   VITE_RPC_URL: rpcUrl,
   VITE_NETWORK_PASSPHRASE: networkPassphrase,
   VITE_USDC_CONTRACT_ID: contractId,
+  VITE_REPORT_ABUSE_ENDPOINT: optionalHttpUrl,
+  VITE_REPORT_ABUSE_EMAIL: optionalEmail,
+  VITE_SITE_URL: optionalHttpUrl,
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -80,4 +101,54 @@ export function tryLoadEnvConfig(): { config: EnvConfig | null; error: EnvConfig
           : new EnvConfigError([error instanceof Error ? error.message : String(error)]),
     };
   }
+}
+
+export interface ReportAbuseConfig {
+  /** HTTP(S) endpoint that accepts abuse reports, if configured. */
+  endpoint?: string;
+  /** Email address used for `mailto:` abuse reports, if configured. */
+  email?: string;
+  /** Ready-to-use `mailto:` target derived from `email`, if configured. */
+  mailto?: string;
+}
+
+/**
+ * Report-abuse delivery configuration.
+ *
+ * Reads the optional VITE_REPORT_ABUSE_* variables without throwing so that
+ * existing builds (which do not define them) keep working. Never includes any
+ * wallet or account data.
+ */
+export function getReportAbuseConfig(raw: Record<string, unknown> = import.meta.env): ReportAbuseConfig {
+  const result = envSchema.pick({
+    VITE_REPORT_ABUSE_ENDPOINT: true,
+    VITE_REPORT_ABUSE_EMAIL: true,
+  }).safeParse(raw);
+
+  if (!result.success) return {};
+
+  const endpoint = result.data.VITE_REPORT_ABUSE_ENDPOINT;
+  const email = result.data.VITE_REPORT_ABUSE_EMAIL;
+
+  return {
+    ...(endpoint ? { endpoint } : {}),
+    ...(email ? { email, mailto: `mailto:${email}` } : {}),
+  };
+}
+
+/**
+ * Site URL used to build absolute share/OG links.
+ *
+ * Falls back to the current origin when VITE_SITE_URL is unset or invalid,
+ * and to an empty string in non-browser environments.
+ */
+export function getSiteUrl(raw: Record<string, unknown> = import.meta.env): string {
+  const result = envSchema.pick({ VITE_SITE_URL: true }).safeParse(raw);
+  if (result.success && result.data.VITE_SITE_URL) {
+    return result.data.VITE_SITE_URL.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return '';
 }

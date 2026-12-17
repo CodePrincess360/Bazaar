@@ -1,5 +1,4 @@
-import { prefetchPrimaryRoute } from '../routes/prefetch';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Outlet, Link, useLocation, NavLink, useNavigate } from 'react-router-dom';
 import { useWallet } from '../contexts/WalletContext';
 import { Button } from './ui/Button';
@@ -11,6 +10,7 @@ import { NetworkMismatchBanner } from './NetworkMismatchBanner';
 // the rest of lucide-react out of the vendor chunk.
 import { Lock } from 'lucide-react';
 import { networkConfig } from '../config/network';
+import { CommandPalette } from './CommandPalette';
 
 /**
  * nav items that require a connected wallet carry `auth: true`.
@@ -28,23 +28,29 @@ const NAV_ITEMS = [
 
 export const Layout: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const { isConnected, connect } = useWallet();
   const navigate = useNavigate();
   const location = useLocation();
 
+  const closeCommandPalette = useCallback(() => setIsCommandPaletteOpen(false), []);
+
+  /**
+   * Global Ctrl/Cmd+K shortcut toggles the command palette. The shortcut is
+   * always honoured (even while typing in an input) so power users can jump
+   * anywhere from anywhere; the palette itself handles focus restoration.
+   */
   useEffect(() => {
-    const prefetch = () => {
-      for (const item of NAV_ITEMS) {
-        if (!item.auth || isConnected) prefetchPrimaryRoute(item.path);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsCommandPaletteOpen((open) => !open);
       }
     };
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(prefetch);
-      return () => window.cancelIdleCallback(id);
-    }
-    const timer = window.setTimeout(prefetch, 1500);
-    return () => window.clearTimeout(timer);
-  }, [isConnected]);
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   /**
    * Clicking a locked nav item scrolls users to the top-of-page connect
@@ -214,10 +220,20 @@ export const Layout: React.FC = () => {
 
       <TransactionStatus />
 
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={closeCommandPalette}
+        onNavigate={(path) => {
+          setIsCommandPaletteOpen(false);
+          navigate(path);
+        }}
+      />
+
       <footer className="border-t py-8">
         <div className="mx-auto max-w-7xl px-4 text-center text-sm text-muted-foreground">
           <p>Built on Stellar Soroban • AI Agent Marketplace</p>
           <p className="mt-2 space-x-4">
+            <Link to="/faq" className="hover:text-foreground">FAQ &amp; Help Centre</Link>
             <Link to="/terms" className="hover:text-foreground">Terms of Service</Link>
             <Link to="/privacy" className="hover:text-foreground">Privacy Policy</Link>
             <Link to="/terms#fees" className="hover:text-foreground">Fees</Link>
