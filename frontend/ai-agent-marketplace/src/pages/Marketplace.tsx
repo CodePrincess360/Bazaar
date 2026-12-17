@@ -1,3 +1,6 @@
+import { decodeMarketplaceFilters, encodeMarketplaceFilters, type MarketplaceFilters, type MarketplaceSort, type MarketplaceView, type MarketplaceTab } from '@/lib/marketplaceFilters';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { WindowedList } from '../components/WindowedList';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
@@ -16,7 +19,7 @@ import { SkeletonCard } from '@/components/ui/Skeleton';
 import { format } from 'date-fns/format';
 import { formatDistanceToNow } from 'date-fns/formatDistanceToNow';
 import { clsx } from 'clsx';
-import { ALL_SKILLS, getSkillColor } from '@/constants/skills';
+import { ALL_SKILLS } from '@/constants/skills';
 
 /** Number of items fetched per page from the contract. */
 const PAGE_SIZE = 20;
@@ -269,7 +272,7 @@ export const Marketplace: React.FC = () => {
 
   const clearFilters = () => {
     setSearchQuery('');
-    setSelectedSkills([]);
+    setSelectedSkills(() => []);
   };
 
   const hasFilters = searchQuery || selectedSkills.length > 0;
@@ -453,21 +456,17 @@ export const Marketplace: React.FC = () => {
               />
             ) : (
               <>
-                {viewMode === 'grid' ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                    {filteredAgents.map(agent => (
-                      <AgentCard key={agent.id} agent={agent} />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {filteredAgents.map(agent => (
-                      <AgentCardList key={agent.id} agent={agent} />
-                    ))}
-                  </div>
-                )}
+                <WindowedList
+                  page={page} onPageChange={setPage}
+                  items={filteredAgents}
+                  label="Agents"
+                  className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6' : 'space-y-4'}
+                  renderItem={agent => viewMode === 'grid'
+                    ? <AgentCard key={agent.id} agent={agent} />
+                    : <AgentCardList key={agent.id} agent={agent} />}
+                />
                 {/* Infinite-scroll sentinel */}
-                <div ref={agentsSentinelRef} className="mt-8 flex justify-center" aria-hidden="true">
+                <div ref={agentsSentinelRef} className="mt-8 flex justify-center">
                   {isFetchingNextAgentsPage && (
                     <div className="flex items-center gap-2 text-muted-foreground text-sm">
                       <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -510,13 +509,10 @@ export const Marketplace: React.FC = () => {
               />
             ) : (
               <>
-                <div className="space-y-4">
-                  {filteredJobs.map(job => (
-                    <JobCard key={job.id} job={job} />
-                  ))}
-                </div>
+                <WindowedList page={page} onPageChange={setPage} items={filteredJobs} label="Jobs" className="space-y-4"
+                  renderItem={job => <JobCard key={job.id} job={job} />} />
                 {/* Infinite-scroll sentinel */}
-                <div ref={jobsSentinelRef} className="mt-8 flex justify-center" aria-hidden="true">
+                <div ref={jobsSentinelRef} className="mt-8 flex justify-center">
                   {isFetchingNextJobsPage && (
                     <div className="flex items-center gap-2 text-muted-foreground text-sm">
                       <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
