@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Networks } from '@stellar/stellar-sdk';
 import { getSep24InteractiveUrl, isFiatRampEnabled, type Sep24Kind } from '../lib/sep24';
 import { notify } from '../lib/notify';
+import { Identicon } from './Identicon';
 
 export const UserMenu: React.FC = () => {
   const { publicKey, disconnect, network, signTransaction } = useWallet();
@@ -48,6 +49,7 @@ export const UserMenu: React.FC = () => {
         aria-haspopup="true"
         aria-expanded={isOpen}
       >
+        {publicKey && <Identicon address={publicKey} size={20} className="rounded-full" />}
         <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
         <span className="max-w-[140px] truncate">{displayLabel}</span>
       </Button>
@@ -59,10 +61,15 @@ export const UserMenu: React.FC = () => {
           onClick={() => setIsOpen(false)}
         >
           {/* Show full address as context when a display name is set */}
-          {profile.displayName.trim() && (
-            <p className="px-3 py-1 text-xs text-muted-foreground font-mono truncate">
-              {shortAddr}
-            </p>
+          {publicKey && (
+            <div className="flex items-center space-x-2 px-3 py-2">
+              <Identicon address={publicKey} size={28} className="rounded-full" />
+              <div className="min-w-0">
+                {profile.displayName.trim() && (
+                  <p className="text-xs text-muted-foreground font-mono truncate">{shortAddr}</p>
+                )}
+              </div>
+            </div>
           )}
           <Link
             to="/dashboard"

@@ -4,6 +4,8 @@ import { Layout } from './components/Layout';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { EnvErrorScreen } from './components/EnvErrorScreen';
 import { tryLoadEnvConfig } from './config/env';
+import { useDocumentMeta } from './hooks/useDocumentMeta';
+import { ROUTE_META } from './config/routeMeta';
 
 const Marketplace = lazy(() => import('./pages/Marketplace').then((m) => ({ default: m.Marketplace })));
 const AgentProfile = lazy(() => import('./pages/AgentProfile').then((m) => ({ default: m.AgentProfile })));
@@ -24,9 +26,17 @@ const Loading = () => (
   </div>
 );
 
+/** Applies the static document title/description for a route. */
+const RouteMeta: React.FC<{ route: string }> = ({ route }) => {
+  const meta = ROUTE_META[route];
+  useDocumentMeta(meta?.title, meta?.description);
+  return null;
+};
+
 /** Wraps a lazy route in its own error boundary and suspense fallback. */
 const RouteShell: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
   <RouteErrorBoundary routeName={name}>
+    <RouteMeta route={name} />
     <Suspense fallback={<Loading />}>{children}</Suspense>
   </RouteErrorBoundary>
 );

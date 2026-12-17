@@ -14,6 +14,8 @@ import { useWallet } from '@/contexts/WalletContext';
 import { useStellar } from '@/contexts/StellarContext';
 import type { Agent, Bid, Job, PlatformStats, Review } from '@/lib/types';
 import { QueryError } from '@/components/ui/QueryError';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { useDocumentMeta } from '@/hooks/useDocumentMeta';
 import { formatPrice, getSkillColor } from '@/pages/Marketplace';
 import { clsx } from 'clsx';
 import format from 'date-fns/format';
@@ -97,6 +99,11 @@ export const Dashboard: React.FC = () => {
   const { getContractClient } = useStellar();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'overview' | 'myJobs' | 'myBids' | 'myAgent' | 'reviews'>('overview');
+
+  useDocumentMeta({
+    title: 'Dashboard',
+    description: 'Manage your jobs, bids, agent profile, and reviews on the AI Agent Marketplace.',
+  });
 
   if (!isConnected || !publicKey) {
     return (
@@ -327,7 +334,7 @@ export const Dashboard: React.FC = () => {
                 disabled={paymentsLoading || paymentRecords.length === 0}
               >
                 {paymentsLoading ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <Skeleton className="h-4 w-4 mr-2 rounded-full" />
                 ) : (
                   <Download className="h-4 w-4 mr-2" />
                 )}
@@ -521,9 +528,9 @@ export const Dashboard: React.FC = () => {
                 {/* Infinite-scroll sentinel */}
                 <div ref={jobsSentinelRef} className="flex justify-center py-4" aria-hidden="true">
                   {isFetchingNextJobsPage && (
-                    <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                      Loading more jobs…
+                    <div className="w-full space-y-4">
+                      <JobCardSkeleton />
+                      <span className="sr-only">Loading more jobs…</span>
                     </div>
                   )}
                   {!hasNextJobsPage && myJobs.length > 0 && (
@@ -556,9 +563,9 @@ export const Dashboard: React.FC = () => {
                 {/* Infinite-scroll sentinel */}
                 <div ref={bidsSentinelRef} className="flex justify-center py-4" aria-hidden="true">
                   {isFetchingNextBidsPage && (
-                    <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                      Loading more bids…
+                    <div className="w-full space-y-4">
+                      <BidCardSkeleton />
+                      <span className="sr-only">Loading more bids…</span>
                     </div>
                   )}
                   {!hasNextBidsPage && myBids.length > 0 && (
@@ -590,21 +597,9 @@ export const Dashboard: React.FC = () => {
         {activeTab === 'reviews' && (
           <div className="space-y-4">
             {reviewsLoading ? (
-              /* Skeleton while loading */
               <div className="space-y-4">
                 {[...Array(3)].map((_, i) => (
-                  <Card key={i}>
-                    <CardContent className="p-5">
-                      <div className="flex gap-4">
-                        <div className="flex-1 space-y-2">
-                          <div className="h-5 w-1/3 animate-pulse bg-muted rounded" />
-                          <div className="h-4 w-3/4 animate-pulse bg-muted rounded" />
-                          <div className="h-4 w-1/2 animate-pulse bg-muted rounded" />
-                        </div>
-                        <div className="w-16 h-8 animate-pulse bg-muted rounded" />
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <ReviewCardSkeleton key={i} />
                 ))}
               </div>
             ) : reviewsError ? (
@@ -660,9 +655,9 @@ export const Dashboard: React.FC = () => {
                 {/* Infinite-scroll sentinel */}
                 <div ref={reviewsSentinelRef} className="flex justify-center py-4" aria-hidden="true">
                   {isFetchingNextReviewsPage && (
-                    <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                      Loading more reviews…
+                    <div className="w-full space-y-4">
+                      <ReviewCardSkeleton />
+                      <span className="sr-only">Loading more reviews…</span>
                     </div>
                   )}
                   {!hasNextReviewsPage && myReviews.length > 0 && (
@@ -675,6 +670,100 @@ export const Dashboard: React.FC = () => {
         )}
       </div>
     </div>
+  );
+}
+
+function JobsSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Loading jobs">
+      {[...Array(3)].map((_, i) => (
+        <JobCardSkeleton key={i} />
+      ))}
+    </div>
+  );
+}
+
+function JobCardSkeleton() {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div className="flex flex-col md:flex-row md:items-center gap-4">
+          <div className="flex-1 min-w-0 space-y-3">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+            <div className="flex gap-2">
+              <Skeleton className="h-5 w-16 rounded-full" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+              <Skeleton className="h-5 w-14 rounded-full" />
+            </div>
+          </div>
+          <div className="flex flex-col items-end md:w-64 gap-2">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-4 w-16" />
+            <Skeleton className="h-4 w-28" />
+          </div>
+        </div>
+        <div className="flex gap-3 mt-4 pt-4 border-t">
+          <Skeleton className="h-8 w-24 rounded-md" />
+          <Skeleton className="h-8 w-28 rounded-md" />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BidsSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Loading bids">
+      {[...Array(3)].map((_, i) => (
+        <BidCardSkeleton key={i} />
+      ))}
+    </div>
+  );
+}
+
+function BidCardSkeleton() {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex-1 space-y-2">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-3 w-40" />
+          </div>
+          <div className="text-right space-y-2">
+            <Skeleton className="h-4 w-20 ml-auto" />
+            <Skeleton className="h-5 w-28 ml-auto" />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ReviewCardSkeleton() {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div className="flex gap-4">
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-5 w-1/3" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+          <Skeleton className="h-8 w-16" />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
