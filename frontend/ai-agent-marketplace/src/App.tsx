@@ -1,3 +1,4 @@
+import { loadPrimaryRoute } from './routes/prefetch';
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { Layout } from './components/Layout';
@@ -5,12 +6,12 @@ import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { EnvErrorScreen } from './components/EnvErrorScreen';
 import { tryLoadEnvConfig } from './config/env';
 
-const Marketplace = lazy(() => import('./pages/Marketplace').then((m) => ({ default: m.Marketplace })));
+const Marketplace = lazy(() => loadPrimaryRoute('/marketplace'));
 const AgentProfile = lazy(() => import('./pages/AgentProfile').then((m) => ({ default: m.AgentProfile })));
 const JobDetail = lazy(() => import('./pages/JobDetail').then((m) => ({ default: m.JobDetail })));
-const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
-const CreateJob = lazy(() => import('./pages/CreateJob').then((m) => ({ default: m.CreateJob })));
-const RegisterAgent = lazy(() => import('./pages/RegisterAgent').then((m) => ({ default: m.RegisterAgent })));
+const Dashboard = lazy(() => loadPrimaryRoute('/dashboard'));
+const CreateJob = lazy(() => loadPrimaryRoute('/create-job'));
+const RegisterAgent = lazy(() => loadPrimaryRoute('/register-agent'));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 const Landing = lazy(() => import('./pages/Landing').then((m) => ({ default: m.Landing })));
 const Terms = lazy(() => import('./pages/Terms').then((m) => ({ default: m.Terms })));

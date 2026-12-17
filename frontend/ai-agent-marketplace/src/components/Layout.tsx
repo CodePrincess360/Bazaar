@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { prefetchPrimaryRoute } from '../routes/prefetch';
+import React, { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, NavLink, useNavigate } from 'react-router-dom';
 import { useWallet } from '../contexts/WalletContext';
 import { Button } from './ui/Button';
@@ -30,6 +31,20 @@ export const Layout: React.FC = () => {
   const { isConnected, connect } = useWallet();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    const prefetch = () => {
+      for (const item of NAV_ITEMS) {
+        if (!item.auth || isConnected) prefetchPrimaryRoute(item.path);
+      }
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(prefetch);
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(prefetch, 1500);
+    return () => window.clearTimeout(timer);
+  }, [isConnected]);
 
   /**
    * Clicking a locked nav item scrolls users to the top-of-page connect
@@ -95,6 +110,8 @@ export const Layout: React.FC = () => {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onMouseEnter={() => prefetchPrimaryRoute(item.path)}
+                  onFocus={() => prefetchPrimaryRoute(item.path)}
                   className={({ isActive }) =>
                     `flex items-center space-x-1 text-sm font-medium transition-colors ${
                       isActive
@@ -162,6 +179,8 @@ export const Layout: React.FC = () => {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onMouseEnter={() => prefetchPrimaryRoute(item.path)}
+                  onFocus={() => prefetchPrimaryRoute(item.path)}
                   className={({ isActive }) =>
                     `flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-medium ${
                       isActive
