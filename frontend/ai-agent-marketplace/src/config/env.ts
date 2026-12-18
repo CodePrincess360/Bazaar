@@ -42,6 +42,87 @@ const optionalEmail = z.preprocess(
   z.string().trim().email('must be a valid email address').optional(),
 );
 
+/** Default ordered IPFS gateway list used when VITE_IPFS_GATEWAYS is unset. */
+export const DEFAULT_IPFS_GATEWAYS = [
+  'https://ipfs.io/ipfs/',
+  'https://dweb.link/ipfs/',
+  'https://cloudflare-ipfs.com/ipfs/',
+] as const;
+
+/** Default per-gateway request timeout (ms) used when VITE_IPFS_GATEWAY_TIMEOUT_MS is unset. */
+export const DEFAULT_IPFS_GATEWAY_TIMEOUT_MS = 10_000;
+
+/** Default maximum deliverable upload size (bytes) used when VITE_IPFS_MAX_UPLOAD_BYTES is unset. */
+export const DEFAULT_IPFS_MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+/** Default allowed deliverable MIME types used when VITE_IPFS_ALLOWED_TYPES is unset. */
+export const DEFAULT_IPFS_ALLOWED_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+  'application/zip',
+  'text/plain',
+  'text/markdown',
+  'video/mp4',
+] as const;
+
+/** Optional comma-separated list of http(s) gateway base URLs. */
+const optionalGatewayList = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  },
+  z
+    .string()
+    .transform((value) => value.split(',').map((part) => part.trim()).filter(Boolean))
+    .pipe(
+      z
+        .array(
+          httpUrl.refine(
+            (url) => /\/ipfs\/?$/.test(url) || /^https?:\/\/[^/]+$/.test(url),
+            'must be a gateway base URL (e.g. https://ipfs.io/ipfs/)',
+          ),
+        )
+        .min(1, 'must contain at least one gateway URL'),
+    )
+    .optional(),
+);
+
+/** Optional positive integer (ms) with empty string normalized to undefined. */
+const optionalPositiveInt = z.preprocess(
+  (value) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed === '') return undefined;
+      const parsed = Number(trimmed);
+      return Number.isFinite(parsed) ? parsed : value;
+    }
+    return value;
+  },
+  z.number().int('must be an integer').positive('must be greater than 0').optional(),
+);
+
+/** Optional comma-separated list of MIME types (e.g. "image/png,application/pdf"). */
+const optionalMimeList = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  },
+  z
+    .string()
+    .transform((value) => value.split(',').map((part) => part.trim().toLowerCase()).filter(Boolean))
+    .pipe(
+      z
+        .array(z.string().regex(/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/, 'must be a valid MIME type'))
+        .min(1, 'must contain at least one MIME type'),
+    )
+    .optional(),
+);
+
 export const envSchema = z.object({
   VITE_CONTRACT_ID: contractId,
   VITE_RPC_URL: rpcUrl,
@@ -50,6 +131,10 @@ export const envSchema = z.object({
   VITE_REPORT_ABUSE_ENDPOINT: optionalHttpUrl,
   VITE_REPORT_ABUSE_EMAIL: optionalEmail,
   VITE_SITE_URL: optionalHttpUrl,
+  VITE_IPFS_GATEWAYS: optionalGatewayList,
+  VITE_IPFS_GATEWAY_TIMEOUT_MS: optionalPositiveInt,
+  VITE_IPFS_MAX_UPLOAD_BYTES: optionalPositiveInt,
+  VITE_IPFS_ALLOWED_TYPES: optionalMimeList,
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -151,4 +236,64 @@ export function getSiteUrl(raw: Record<string, unknown> = import.meta.env): stri
     return window.location.origin;
   }
   return '';
+}
+
+export interface IpfsConfig {
+  /** Ordered list of gateway base URLs (each ending with `/ipfs/`). */
+  gateways: string[];
+  /** Per-gateway request timeout in milliseconds. */
+  gatewayTimeoutMs: number;
+  /** Maximum deliverable upload size in bytes. */
+  maxUploadBytes: number;
+  /** Allowed deliverable MIME types (lowercased). */
+  allowedTypes: string[];
+}
+
+/**
+ * IPFS gateway and deliverable-upload configuration.
+ *
+ * Reads the optional VITE_IPFS_* variables without throwing so that existing
+ * builds (which do not define them) keep working. Invalid values fall back to
+ * the documented defaults.
+ */
+export function getIpfsConfig(raw: Record<string, unknown> = import.meta.env): IpfsConfig {
+  const result = envSchema
+    .pick({
+      VITE_IPFS_GATEWAYS: true,
+      VITE_IPFS_GATEWAY_TIMEOUT_MS: true,
+      VITE_IPFS_MAX_UPLOAD_BYTES: true,
+      VITE_IPFS_ALLOWED_TYPES: true,
+    })
+    .safeParse(raw);
+
+  const data = result.success ? result.data : {};
+
+  const gateways = (data.VITE_IPFS_GATEWAYS ?? [...DEFAULT_IPFS_GATEWAYS]).map((url) =>
+    url.endsWith('/') ? url : `${url}/`,
+  );
+
+  return {
+    gateways,
+    gatewayTimeoutMs: data.VITE_IPFS_GATEWAY_TIMEOUT_MS ?? DEFAULT_IPFS_GATEWAY_TIMEOUT_MS,
+    maxUploadBytes: data.VITE_IPFS_MAX_UPLOAD_BYTES ?? DEFAULT_IPFS_MAX_UPLOAD_BYTES,
+    allowedTypes: data.VITE_IPFS_ALLOWED_TYPES ?? [...DEFAULT_IPFS_ALLOWED_TYPES],
+  };
+}
+
+/** Ordered IPFS gateway list, falling back to defaults when unset/invalid. */
+export function getIpfsGateways(raw: Record<string, unknown> = import.meta.env): string[] {
+  return getIpfsConfig(raw).gateways;
+}
+
+/** Per-gateway IPFS request timeout in milliseconds. */
+export function getIpfsGatewayTimeoutMs(raw: Record<string, unknown> = import.meta.env): number {
+  return getIpfsConfig(raw).gatewayTimeoutMs;
+}
+
+/** Deliverable upload limits (size in bytes and allowed MIME types). */
+export function getUploadLimits(
+  raw: Record<string, unknown> = import.meta.env,
+): { maxUploadBytes: number; allowedTypes: string[] } {
+  const { maxUploadBytes, allowedTypes } = getIpfsConfig(raw);
+  return { maxUploadBytes, allowedTypes };
 }
