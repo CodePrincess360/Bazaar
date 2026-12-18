@@ -7,10 +7,12 @@ import { Networks } from '@stellar/stellar-sdk';
 import { getSep24InteractiveUrl, isFiatRampEnabled, type Sep24Kind } from '../lib/sep24';
 import { notify } from '../lib/notify';
 import { Identicon } from './Identicon';
+import { useRoles } from '../hooks/useRoles';
 
 export const UserMenu: React.FC = () => {
   const { publicKey, disconnect, network, signTransaction } = useWallet();
   const { profile } = useProfile(publicKey);
+  const { isAdmin, isResolver, isVerifier } = useRoles(publicKey);
   const [isOpen, setIsOpen] = useState(false);
 
   const shortAddr = publicKey
@@ -85,6 +87,33 @@ export const UserMenu: React.FC = () => {
           >
             ⚙️ Settings
           </Link>
+          {isResolver && (
+            <Link
+              to="/resolver"
+              role="menuitem"
+              className="block px-3 py-2 text-sm rounded-lg hover:bg-accent transition-colors"
+            >
+              ⚖️ Resolver Dashboard
+            </Link>
+          )}
+          {isVerifier && (
+            <Link
+              to="/verifier"
+              role="menuitem"
+              className="block px-3 py-2 text-sm rounded-lg hover:bg-accent transition-colors"
+            >
+              🛡️ Verifier Console
+            </Link>
+          )}
+          {isAdmin && (
+            <Link
+              to="/admin"
+              role="menuitem"
+              className="block px-3 py-2 text-sm rounded-lg hover:bg-accent transition-colors"
+            >
+              🔧 Admin Console
+            </Link>
+          )}
           {isFiatRampEnabled && (
             <>
               <button

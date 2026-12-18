@@ -30,10 +30,14 @@
 import { nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import type {
   Agent,
+  Attestation,
   Bid,
+  Dispute,
+  DisputeEvidence,
   Escrow,
   Job,
   PaymentRecord,
+  PlatformConfig,
   PlatformStats,
   Review,
 } from './types';
@@ -55,6 +59,7 @@ export type SendFn = (
 ) => Promise<xdr.ScVal | null>;
 
 // ── argument builders ────────────────────────────────────────────────────────
+const u32 = (n: number): xdr.ScVal => nativeToScVal(n, { type: 'u32' });
 const u64 = (n: number | bigint): xdr.ScVal =>
   nativeToScVal(BigInt(n), { type: 'u64' });
 const i128 = (n: number | bigint | string): xdr.ScVal =>
@@ -63,6 +68,7 @@ const addr = (a: string): xdr.ScVal => nativeToScVal(a, { type: 'address' });
 const str = (s: string): xdr.ScVal => nativeToScVal(s, { type: 'string' });
 const strVec = (arr: string[]): xdr.ScVal => nativeToScVal(arr, { type: 'vec<string>' });
 const bytes32 = (b: Uint8Array): xdr.ScVal => nativeToScVal(b, { type: 'bytes' });
+const bool = (b: boolean): xdr.ScVal => nativeToScVal(b, { type: 'bool' });
 
 // ── low-level decoding helpers ───────────────────────────────────────────────
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -473,6 +479,70 @@ function mapPaymentRecord(raw: Native): PaymentRecord {
     createdAt: toNum(raw.created_at),
   };
 }
+
+function mapDisputeEvidence(raw: Native): DisputeEvidence {
+  return {
+    id: toNum(raw.id),
+    disputeId: toNum(raw.dispute_id),
+    jobId: toNum(raw.job_id),
+    submitter: toStr(raw.submitter),
+    uri: toStr(raw.uri),
+    description: toStr(raw.description),
+    submittedAt: toNum(raw.submitted_at),
+  };
+}
+
+function mapDispute(raw: Native): Dispute {
+  const evidenceRaw = raw.evidence ?? raw.evidence_list ?? [];
+  const evidence = Array.isArray(evidenceRaw)
+    ? (evidenceRaw as Native[]).map(mapDisputeEvidence)
+    : [];
+  const resolutionRaw = raw.resolution;
+  const resolution =
+    resolutionRaw === null || resolutionRaw === undefined
+      ? null
+      : optionVal<DisputeResolution>(resolutionRaw, mapDisputeResolution);
+  return {
+    id: toNum(raw.id),
+    jobId: toNum(raw.job_id),
+    raisedBy: toStr(raw.raised_by),
+    reason: toStr(raw.reason),
+    evidenceUri: toStr(raw.evidence_uri),
+    evidence,
+    status: (enumVal(raw.status) as Dispute['status']) || 'Open',
+    resolver: optionVal<string>(raw.resolver, toStr),
+    resolution,
+    rationale: optionVal<string>(raw.rationale, toStr),
+    fee: toNum(raw.fee),
+    createdAt: toNum(raw.created_at),
+    resolvedAt: optionVal<number>(raw.resolved_at, toNum),
+  };
+}
+
+function mapPlatformConfig(raw: Native): PlatformConfig {
+  return {
+    admin: toStr(raw.admin),
+    feeBps: toNum(raw.fee_bps ?? raw.platform_fee_bps),
+    disputeFee: toNum(raw.dispute_fee),
+    disputeWindowDays: toNum(raw.dispute_window_days),
+    minReputation: toNum(raw.min_reputation),
+    paused: toBool(raw.paused),
+    token: toStr(raw.token),
+  };
+}
+
+function mapAttestation(raw: Native): Attestation {
+  return {
+    id: toNum(raw.id),
+    verifier: toStr(raw.verifier),
+    agent: toStr(raw.agent),
+    skill: toStr(raw.skill),
+    evidenceUri: toStr(raw.evidence_uri),
+    issuedAt: toNum(raw.issued_at),
+    expiresAt: optionVal<number>(raw.expires_at, toNum),
+    revoked: toBool(raw.revoked),
+  };
+}
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 // ── amount formatting ─────────────────────────────────────────────────────────
@@ -665,12 +735,225 @@ export class MarketplaceClient {
     signTransaction: SignFn,
     jobId: number,
     resolution: DisputeResolution,
+    rationale = '',
   ): Promise<void> {
     const raw = await this.send(
       'resolve_dispute', publicKey, signTransaction,
-      addr(publicKey), u64(jobId), encodeDisputeResolution(resolution),
+      addr(publicKey), u64(jobId), encodeDisputeResolution(resolution), str(rationale),
     );
     unwrapResult(raw);
+  }
+
+  // ── disputes ───────────────────────────────────────────────────────────────
+  /** Fetch a dispute by its id. */
+  async getDispute(disputeId: number): Promise<Dispute> {
+    return mapDispute(unwrapResult(await this.call('get_dispute', u64(disputeId))));
+  }
+
+  /** Fetch the dispute attached to a job, if any. */
+  async getDisputeByJob(jobId: number): Promise<Dispute | null> {
+    const opt = optionVal(await this.call('get_dispute_by_job', u64(jobId)), (x) => x);
+    return opt ? mapDispute(opt) : null;
+  }
+
+  /** Fetch the evidence list for a dispute. */
+  async getDisputeEvidence(disputeId: number): Promise<DisputeEvidence[]> {
+    const v = await this.call('get_dispute_evidence', u64(disputeId));
+    return Array.isArray(v) ? (v as Native[]).map(mapDisputeEvidence) : [];
+  }
+
+  /**
+   * Submit additional evidence for an open dispute. Returns the new evidence
+   * id, or `null` when the deployed contract does not expose this entrypoint
+   * (use `supportsDisputeEvidenceSubmission` to hide the form).
+   */
+  async submitDisputeEvidence(
+    publicKey: string,
+    signTransaction: SignFn,
+    disputeId: number,
+    uri: string,
+    description = '',
+  ): Promise<number | null> {
+    if (!(await this.supportsDisputeEvidenceSubmission())) return null;
+    const raw = await this.send(
+      'submit_dispute_evidence', publicKey, signTransaction,
+      addr(publicKey), u64(disputeId), str(uri), str(description),
+    );
+    return toNum(unwrapResult(raw));
+  }
+
+  /** True when the deployed contract supports `submit_dispute_evidence`. */
+  async supportsDisputeEvidenceSubmission(): Promise<boolean> {
+    try {
+      await this.call('get_dispute_evidence', u64(0));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Fee (in token base units) charged to raise a dispute. */
+  async getDisputeFee(): Promise<number> {
+    return toNum(await this.call('get_dispute_fee'));
+  }
+
+  /** Dispute ids assigned to a resolver. */
+  async getDisputesByResolver(
+    resolver: string,
+    offset: number,
+    limit: number,
+  ): Promise<number[]> {
+    return toIdArray(
+      await this.call('get_disputes_by_resolver', addr(resolver), u64(offset), u64(limit)),
+    );
+  }
+
+  // ── admin: pause / config / roles ──────────────────────────────────────────
+  /** On-chain admin address. */
+  async getAdmin(): Promise<string> {
+    return toStr(await this.call('get_admin'));
+  }
+
+  /** Current platform configuration. */
+  async getConfig(): Promise<PlatformConfig> {
+    return mapPlatformConfig(await this.call('get_config'));
+  }
+
+  /** True when the contract is paused. */
+  async getPauseState(): Promise<boolean> {
+    return toBool(await this.call('get_pause_state'));
+  }
+
+  /** Admin-only: pause the contract. */
+  async pause(publicKey: string, signTransaction: SignFn): Promise<void> {
+    unwrapResult(await this.send('pause', publicKey, signTransaction, addr(publicKey)));
+  }
+
+  /** Admin-only: unpause the contract. */
+  async unpause(publicKey: string, signTransaction: SignFn): Promise<void> {
+    unwrapResult(await this.send('unpause', publicKey, signTransaction, addr(publicKey)));
+  }
+
+  /** Admin-only: update platform configuration. */
+  async updateConfig(
+    publicKey: string,
+    signTransaction: SignFn,
+    config: Partial<PlatformConfig>,
+  ): Promise<void> {
+    const raw = await this.send(
+      'update_config', publicKey, signTransaction,
+      addr(publicKey),
+      u32(config.feeBps ?? 0),
+      i128(config.disputeFee ?? 0),
+      u64(config.disputeWindowDays ?? 0),
+      u32(config.minReputation ?? 0),
+    );
+    unwrapResult(raw);
+  }
+
+  /** Admin-only: authorize a skill verifier. */
+  async addVerifier(publicKey: string, signTransaction: SignFn, verifier: string): Promise<void> {
+    unwrapResult(
+      await this.send('add_verifier', publicKey, signTransaction, addr(publicKey), addr(verifier)),
+    );
+  }
+
+  /** Admin-only: revoke a skill verifier. */
+  async removeVerifier(publicKey: string, signTransaction: SignFn, verifier: string): Promise<void> {
+    unwrapResult(
+      await this.send('remove_verifier', publicKey, signTransaction, addr(publicKey), addr(verifier)),
+    );
+  }
+
+  /** List of authorized skill verifiers. */
+  async getVerifiers(): Promise<string[]> {
+    return toStringArray(await this.call('get_verifiers'));
+  }
+
+  /** Admin-only: authorize a dispute resolver. */
+  async addResolver(publicKey: string, signTransaction: SignFn, resolver: string): Promise<void> {
+    unwrapResult(
+      await this.send('add_resolver', publicKey, signTransaction, addr(publicKey), addr(resolver)),
+    );
+  }
+
+  /** Admin-only: revoke a dispute resolver. */
+  async removeResolver(publicKey: string, signTransaction: SignFn, resolver: string): Promise<void> {
+    unwrapResult(
+      await this.send('remove_resolver', publicKey, signTransaction, addr(publicKey), addr(resolver)),
+    );
+  }
+
+  /** List of authorized dispute resolvers. */
+  async getResolvers(): Promise<string[]> {
+    return toStringArray(await this.call('get_resolvers'));
+  }
+
+  /** True when `address` is an authorized dispute resolver. */
+  async isResolver(address: string): Promise<boolean> {
+    return toBool(await this.call('is_resolver', addr(address)));
+  }
+
+  /** True when `address` is an authorized skill verifier. */
+  async isVerifier(address: string): Promise<boolean> {
+    return toBool(await this.call('is_verifier', addr(address)));
+  }
+
+  // ── skill attestations ─────────────────────────────────────────────────────
+  /** Verifier-only: attest that `agent` has `skill`, backed by `evidenceUri`. */
+  async attestSkill(
+    publicKey: string,
+    signTransaction: SignFn,
+    params: { agent: string; skill: string; evidenceUri: string; expiresAt?: number | null },
+  ): Promise<number> {
+    const raw = await this.send(
+      'attest_skill', publicKey, signTransaction,
+      addr(publicKey),
+      addr(params.agent),
+      str(params.skill),
+      str(params.evidenceUri),
+      params.expiresAt === null || params.expiresAt === undefined
+        ? nativeToScVal(null, { type: 'option' })
+        : nativeToScVal(BigInt(params.expiresAt), { type: 'u64' }),
+    );
+    return toNum(unwrapResult(raw));
+  }
+
+  /** Verifier-only: revoke an attestation. */
+  async revokeSkill(
+    publicKey: string,
+    signTransaction: SignFn,
+    attestationId: number,
+  ): Promise<void> {
+    unwrapResult(
+      await this.send(
+        'revoke_skill', publicKey, signTransaction, addr(publicKey), u64(attestationId),
+      ),
+    );
+  }
+
+  /** Attestations issued by a verifier. */
+  async getAttestationsByVerifier(
+    verifier: string,
+    offset: number,
+    limit: number,
+  ): Promise<Attestation[]> {
+    const v = await this.call(
+      'get_attestations_by_verifier', addr(verifier), u64(offset), u64(limit),
+    );
+    return Array.isArray(v) ? (v as Native[]).map(mapAttestation) : [];
+  }
+
+  /** Attestations issued for an agent. */
+  async getAttestationsForAgent(
+    agent: string,
+    offset: number,
+    limit: number,
+  ): Promise<Attestation[]> {
+    const v = await this.call(
+      'get_attestations_for_agent', addr(agent), u64(offset), u64(limit),
+    );
+    return Array.isArray(v) ? (v as Native[]).map(mapAttestation) : [];
   }
 
   // ── compliance: denylist (admin-managed, no redeploy) ─────────────────────
@@ -870,4 +1153,12 @@ export const JOB_STATUS_LABELS: Record<string, string> = {
   Disputed: 'Disputed',
   Cancelled: 'Cancelled',
   Refunded: 'Refunded',
+};
+
+/** Human-readable label for a DisputeStatus fallback. */
+export const DISPUTE_STATUS_LABELS: Record<string, string> = {
+  Open: 'Open',
+  UnderReview: 'Under Review',
+  Resolved: 'Resolved',
+  Cancelled: 'Cancelled',
 };
