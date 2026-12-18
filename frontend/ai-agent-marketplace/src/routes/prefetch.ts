@@ -3,6 +3,10 @@ const loaders = {
   '/dashboard': () => import('../pages/Dashboard').then((m) => ({ default: m.Dashboard })),
   '/create-job': () => import('../pages/CreateJob').then((m) => ({ default: m.CreateJob })),
   '/register-agent': () => import('../pages/RegisterAgent').then((m) => ({ default: m.RegisterAgent })),
+  '/dispute': () => import('../pages/Dispute').then((m) => ({ default: m.Dispute })),
+  '/resolver': () => import('../pages/ResolverDashboard').then((m) => ({ default: m.ResolverDashboard })),
+  '/admin': () => import('../pages/AdminConsole').then((m) => ({ default: m.AdminConsole })),
+  '/verifier': () => import('../pages/VerifierConsole').then((m) => ({ default: m.VerifierConsole })),
 };
 
 type Path = keyof typeof loaders;

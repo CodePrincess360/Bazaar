@@ -80,6 +80,143 @@ export interface Dispute {
   resolution: DisputeResolution | null;
   /** Unix timestamp (seconds) the dispute was resolved, or `null`. */
   resolvedAt: number | null;
+  /** Optional evidence entries attached to the dispute. */
+  evidence?: DisputeEvidence[];
+  /** Optional state-transition timeline for the dispute. */
+  timeline?: DisputeTimelineEntry[];
+  /** Optional fee charged for resolving the dispute (raw token base units). */
+  fee?: number;
+  /** Optional resolver assigned to the dispute. */
+  resolver?: string | null;
+  /** Optional deadline (unix seconds) by which the dispute must be resolved. */
+  resolverDeadline?: number | null;
+  /** Optional free-form rationale supplied by the resolver. */
+  rationale?: string | null;
+  /** Optional transaction hash of the resolution transaction. */
+  resolutionTxHash?: string | null;
+}
+
+/**
+ * A piece of evidence submitted by either party to a dispute.
+ *
+ * `uri` is typically an `ipfs://` URI (or an HTTPS gateway URL) pointing at the
+ * uploaded artefact. `submitter` is the Stellar address that submitted it.
+ */
+export interface DisputeEvidence {
+  /** Stable identifier for the evidence entry (index or hash). */
+  id: string;
+  /** IPFS (or HTTPS) URI of the evidence artefact. */
+  uri: string;
+  /** Address of the party that submitted the evidence. */
+  submitter: string;
+  /** Unix timestamp (seconds) the evidence was submitted. */
+  submittedAt: number;
+  /** Optional human-readable description of the evidence. */
+  description?: string;
+  /** Optional content type / MIME type of the artefact. */
+  contentType?: string;
+}
+
+/** The lifecycle states a dispute can move through. */
+export type DisputeState =
+  | 'Raised'
+  | 'EvidenceSubmitted'
+  | 'Assigned'
+  | 'Resolved'
+  | 'Cancelled';
+
+/**
+ * A single entry in a dispute's state-transition timeline, used to render the
+ * dispute page timeline.
+ */
+export interface DisputeTimelineEntry {
+  state: DisputeState;
+  /** Unix timestamp (seconds) the transition occurred. */
+  timestamp: number;
+  /** Address that triggered the transition, when known. */
+  actor?: string;
+  /** Optional note describing the transition. */
+  note?: string;
+  /** Optional transaction hash associated with the transition. */
+  txHash?: string;
+}
+
+/**
+ * A dispute assigned to a resolver, as shown in the resolver dashboard queue.
+ */
+export interface ResolverAssignment {
+  jobId: number;
+  /** Address of the resolver the dispute is assigned to. */
+  resolver: string;
+  /** Unix timestamp (seconds) the dispute was assigned. */
+  assignedAt: number;
+  /** Unix timestamp (seconds) by which the dispute must be resolved. */
+  deadline: number;
+  /** Current status of the assignment. */
+  status: 'Pending' | 'InProgress' | 'Resolved' | 'Expired';
+  /** Optional dispute snapshot for convenience in the queue UI. */
+  dispute?: Dispute;
+}
+
+/**
+ * On-chain admin configuration surfaced in the admin console.
+ */
+export interface AdminConfig {
+  /** Address holding admin authority. */
+  admin: string;
+  /** Whether the marketplace is currently paused. */
+  paused: boolean;
+  /** Platform fee in basis points (e.g. 250 = 2.5%). */
+  feeBps: number;
+  /** Address that receives platform fees. */
+  feeRecipient: string;
+  /** Minimum dispute fee (raw token base units). */
+  disputeFee: number;
+  /** Maximum dispute window in seconds. */
+  disputeWindow: number;
+  /** Optional list of registered resolver addresses. */
+  resolvers?: string[];
+  /** Optional list of registered verifier addresses. */
+  verifiers?: string[];
+}
+
+/**
+ * A registered skill verifier, as shown in the verifier console.
+ */
+export interface VerifierEntry {
+  address: string;
+  /** Optional display name for the verifier. */
+  name?: string;
+  /** Unix timestamp (seconds) the verifier was registered. */
+  registeredAt: number;
+  /** Whether the verifier is currently active. */
+  active: boolean;
+}
+
+/**
+ * A skill attestation issued by a registered verifier.
+ */
+export interface SkillAttestation {
+  /** Stable identifier for the attestation. */
+  id: string;
+  /** Agent id the attestation applies to. */
+  agentId: number;
+  /** Agent owner address the attestation applies to. */
+  agent: string;
+  /** Skill name being attested. */
+  skill: string;
+  /** IPFS (or HTTPS) URI of the supporting evidence. */
+  evidenceUri: string;
+  /** Unix timestamp (seconds) the attestation expires, or `null` if none. */
+  expiresAt: number | null;
+  /** Address of the verifier that issued the attestation. */
+  issuer: string;
+  /** Unix timestamp (seconds) the attestation was issued. */
+  issuedAt: number;
+  /** Whether the attestation has been revoked. */
+  revoked: boolean;
+  /** Unix timestamp (seconds) the attestation was revoked, if applicable. */
+  revokedAt?: number | null;
 }
 
 export interface Agent {

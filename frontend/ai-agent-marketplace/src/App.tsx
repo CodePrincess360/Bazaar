@@ -23,6 +23,14 @@ const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m
 const TransactionHistory = lazy(() =>
   import('./pages/TransactionHistory').then((m) => ({ default: m.TransactionHistory })),
 );
+const DisputePage = lazy(() => import('./pages/DisputePage').then((m) => ({ default: m.DisputePage })));
+const ResolverDashboard = lazy(() =>
+  import('./pages/ResolverDashboard').then((m) => ({ default: m.ResolverDashboard })),
+);
+const AdminConsole = lazy(() => import('./pages/AdminConsole').then((m) => ({ default: m.AdminConsole })));
+const VerifierConsole = lazy(() =>
+  import('./pages/VerifierConsole').then((m) => ({ default: m.VerifierConsole })),
+);
 
 const Loading = () => (
   <div className="flex h-screen items-center justify-center">
@@ -125,6 +133,26 @@ function App() {
           <Route path="/transactions" element={
             <RouteShell name="/transactions">
               <TransactionHistory />
+            </RouteShell>
+          } />
+          <Route path="/dispute/:jobId" element={
+            <RouteShell name="/dispute/:jobId">
+              <DisputePage />
+            </RouteShell>
+          } />
+          <Route path="/resolver" element={
+            <RouteShell name="/resolver">
+              <ResolverDashboard />
+            </RouteShell>
+          } />
+          <Route path="/admin" element={
+            <RouteShell name="/admin">
+              <AdminConsole />
+            </RouteShell>
+          } />
+          <Route path="/verifier" element={
+            <RouteShell name="/verifier">
+              <VerifierConsole />
             </RouteShell>
           } />
           <Route path="*" element={

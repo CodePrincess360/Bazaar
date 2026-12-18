@@ -672,9 +672,18 @@ export const JobDetail: React.FC = () => {
           )}
 
           {job.status === 'Disputed' && (
-            <Badge variant="destructive" className="flex items-center gap-1 self-center">
-              <AlertCircle className="h-3 w-3" /> Under Dispute Resolution
-            </Badge>
+            <>
+              <Badge variant="destructive" className="flex items-center gap-1 self-center">
+                <AlertCircle className="h-3 w-3" /> Under Dispute Resolution
+              </Badge>
+              <Link
+                to={`/jobs/${jobIdNum}/dispute`}
+                className="btn-secondary flex items-center gap-2 text-sm"
+              >
+                <FileText className="h-4 w-4" />
+                View Dispute
+              </Link>
+            </>
           )}
 
           {canReclaimFunds && (

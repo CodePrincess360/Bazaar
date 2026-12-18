@@ -14,6 +14,7 @@ import { CommandPalette } from './CommandPalette';
 import { useSimulationPreview } from './SimulationPreview';
 import { useStellar } from '../contexts/StellarContext';
 import { prefetchPrimaryRoute } from '../routes/prefetch';
+import { useRoleAccess } from '../hooks/useRoleAccess';
 
 /**
  * nav items that require a connected wallet carry `auth: true`.
@@ -30,6 +31,17 @@ const NAV_ITEMS = [
   { path: '/transactions',     label: 'History',         icon: '📋', auth: true },
 ] as const;
 
+/**
+ * Role-gated nav items. These are only rendered when the connected wallet
+ * holds the corresponding on-chain role, so non-authorized users never see
+ * the links at all (unlike the auth-locked items above).
+ */
+const ROLE_NAV_ITEMS = [
+  { path: '/resolver', label: 'Resolver Dashboard', icon: '⚖️', role: 'resolver' },
+  { path: '/verifier', label: 'Verifier Console',   icon: '✅', role: 'verifier' },
+  { path: '/admin',    label: 'Admin Console',      icon: '🛠️', role: 'admin' },
+] as const;
+
 export const Layout: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -38,6 +50,15 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const { setSimulationConfirm } = useStellar();
   const { confirm: simulationConfirm, SimulationPreviewModal } = useSimulationPreview();
+  const { isResolver, isVerifier, isAdmin } = useRoleAccess();
+
+  const roleNavItems = ROLE_NAV_ITEMS.filter((item) => {
+    if (!isConnected) return false;
+    if (item.role === 'resolver') return isResolver;
+    if (item.role === 'verifier') return isVerifier;
+    if (item.role === 'admin') return isAdmin;
+    return false;
+  });
 
   // Register the modal-based confirm function with StellarContext (#286).
   // This replaces the window.confirm fallback for all invokeContractWrite calls.
@@ -144,6 +165,25 @@ export const Layout: React.FC = () => {
                 </NavLink>
               );
             })}
+
+            {roleNavItems.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onMouseEnter={() => prefetchPrimaryRoute(item.path)}
+                onFocus={() => prefetchPrimaryRoute(item.path)}
+                className={({ isActive }) =>
+                  `flex items-center space-x-1 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'text-primary'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`
+                }
+              >
+                <span>{item.icon}</span>
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
           </div>
 
           {/* Right side: wallet / connect */}
@@ -214,6 +254,26 @@ export const Layout: React.FC = () => {
                 </NavLink>
               );
             })}
+
+            {roleNavItems.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onMouseEnter={() => prefetchPrimaryRoute(item.path)}
+                onFocus={() => prefetchPrimaryRoute(item.path)}
+                className={({ isActive }) =>
+                  `flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-medium ${
+                    isActive
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-accent'
+                  }`
+                }
+                onClick={() => setIsMobileMenuOpen(false)}
+              >
+                <span>{item.icon}</span>
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
 
             {/* Show inline connect in mobile menu when not connected */}
             {!isConnected && (
