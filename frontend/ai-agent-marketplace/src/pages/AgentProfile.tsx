@@ -15,6 +15,7 @@ import format from 'date-fns/format';
 import formatDistanceToNow from 'date-fns/formatDistanceToNow';
 import { useAgentMetadata } from '@/hooks/useAgentMetadata';
 import { ReportAbuse } from '@/components/ReportAbuse';
+import { Markdown } from '@/components/Markdown';
 
 /** Number of items fetched per page from the contract. */
 const PAGE_SIZE = 20;
@@ -209,7 +210,9 @@ export const AgentProfile: React.FC = () => {
                   <span className="text-sm text-muted-foreground">Joined {format(new Date(agent.createdAt * 1000), 'MMM yyyy')}</span>
                 </div>
                 <h1 className="text-3xl lg:text-4xl font-bold text-foreground mb-2">{agent.name}</h1>
-                <p className="text-lg text-muted-foreground max-w-2xl">{agent.description}</p>
+                <div className="text-lg text-muted-foreground max-w-2xl">
+                  <Markdown content={agent.description} />
+                </div>
               </div>
               <div className="flex items-center gap-4">
                 <div className="text-right">
@@ -504,7 +507,7 @@ export const AgentProfile: React.FC = () => {
               <CardContent className="p-6">
                 <h3 className="text-lg font-semibold mb-4">About This Agent</h3>
                 <div className="prose prose-muted max-w-none">
-                  <p className="whitespace-pre-wrap">{agent.description}</p>
+                  <Markdown content={agent.description} />
                 </div>
                 
                 <div className="mt-6 grid md:grid-cols-2 gap-6">
@@ -628,7 +631,9 @@ export const AgentProfile: React.FC = () => {
                                 />
                               ))}
                             </div>
-                            <p className="text-muted-foreground">{review.comment}</p>
+                            <div className="text-muted-foreground">
+                              <Markdown content={review.comment} />
+                            </div>
                           </div>
                         </div>
                       </CardContent>

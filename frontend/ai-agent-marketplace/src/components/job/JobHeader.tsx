@@ -10,6 +10,7 @@ import { formatPrice, getSkillColor } from '@/pages/Marketplace';
 import { format } from 'date-fns/format';
 import { formatDistanceToNow } from 'date-fns/formatDistanceToNow';
 import { Identicon } from '@/components/ui/Identicon';
+import { Markdown } from '@/components/ui/Markdown';
 
 export const statusConfig = {
   Open:       { label: 'Open for Bids',   color: 'success'     as const, icon: DollarSign },
@@ -61,6 +62,12 @@ export const JobHeader: React.FC<JobHeaderProps> = ({ job, daysLeft, isExpired }
             <div className="text-sm text-muted-foreground">Budget</div>
           </div>
         </div>
+
+        {job.description && (
+          <div className="mb-4 text-sm">
+            <Markdown content={job.description} />
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
           <div className="flex items-center gap-2">

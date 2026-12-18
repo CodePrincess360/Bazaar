@@ -228,6 +228,44 @@ export interface PaymentRecord {
 }
 
 /**
+ * A downloadable per-job receipt for a completed job.
+ *
+ * Amounts are raw token base units (apply the token's decimals when formatting
+ * for display/export). Timestamps are provided in both ISO 8601 (UTC) and a
+ * human-readable local time string so receipts and CSV exports can show both.
+ */
+export interface Receipt {
+  jobId: number;
+  jobTitle: string;
+  client: string;
+  agent: string;
+  /** Total amount held in escrow, in raw token base units. */
+  amount: number;
+  /** Platform fee deducted from the payout, in raw token base units. */
+  fee: number;
+  /** Net amount paid out to the agent, in raw token base units. */
+  netAmount: number;
+  /** Token contract address used for the payment. */
+  token: string;
+  /** Transaction hash of the escrow funding transaction, if available. */
+  fundingTxHash: string | null;
+  /** Transaction hash of the escrow release/payout transaction, if available. */
+  releaseTxHash: string | null;
+  /** Transaction hash of the refund transaction, if the job was refunded. */
+  refundTxHash: string | null;
+  /** Unix timestamp (seconds) the job was completed. */
+  completedAt: number;
+  /** ISO 8601 (UTC) timestamp of completion. */
+  completedAtIso: string;
+  /** Local-time formatted timestamp of completion. */
+  completedAtLocal: string;
+  /** ISO 8601 (UTC) timestamp the receipt was generated. */
+  generatedAtIso: string;
+  /** Local-time formatted timestamp the receipt was generated. */
+  generatedAtLocal: string;
+}
+
+/**
  * A denylisted address. Managed by the admin multisig on-chain (or via the
  * frontend blocklist config) so entries can be added/removed without a
  * redeploy.

@@ -35,6 +35,12 @@ import {
   History,
 } from 'lucide-react';
 import { clsx } from 'clsx';
+import {
+  downloadCsv,
+  buildHistoryCsv,
+  downloadReceipt,
+  type ReceiptData,
+} from '@/lib/exportUtils';
 
 // ── Horizon indexer integration (optional) ────────────────────────────────────
 
@@ -95,6 +101,16 @@ function formatIso(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** ISO-8601 timestamp for the given epoch millis. */
+function toIsoString(ts: number): string {
+  return new Date(ts).toISOString();
+}
+
+/** ISO-8601 timestamp for the given ISO string. */
+function normalizeIso(iso: string): string {
+  return new Date(iso).toISOString();
+}
+
 const STATUS_LABEL: Record<TxStatus, string> = {
   pending: 'Pending',
   success: 'Confirmed',
@@ -127,13 +143,22 @@ const StatusBadge: React.FC<{ status: TxStatus }> = ({ status }) => {
 
 // ── local store row ───────────────────────────────────────────────────────────
 
-const LocalTxRow: React.FC<{ tx: TrackedTx; onDismiss: () => void }> = ({ tx, onDismiss }) => (
+const LocalTxRow: React.FC<{
+  tx: TrackedTx;
+  onDismiss: () => void;
+  onDownloadReceipt: () => void;
+}> = ({ tx, onDismiss, onDownloadReceipt }) => (
   <li className="flex flex-col sm:flex-row sm:items-center gap-2 px-4 py-3 text-sm hover:bg-muted/30 transition-colors">
     <div className="flex-1 min-w-0">
       <p className="font-medium capitalize truncate">{tx.label.replace(/_/g, ' ')}</p>
       <div className="flex items-center gap-2 mt-0.5">
         <Clock className="h-3 w-3 text-muted-foreground shrink-0" />
-        <span className="text-xs text-muted-foreground">{formatDate(tx.submittedAt)}</span>
+        <span className="text-xs text-muted-foreground" title={toIsoString(tx.submittedAt)}>
+          {formatDate(tx.submittedAt)}
+        </span>
+        <span className="text-xs text-muted-foreground/70 hidden sm:inline">
+          ({toIsoString(tx.submittedAt)})
+        </span>
       </div>
     </div>
     <div className="flex items-center gap-3 shrink-0">
@@ -148,6 +173,16 @@ const LocalTxRow: React.FC<{ tx: TrackedTx; onDismiss: () => void }> = ({ tx, on
         {tx.hash.slice(0, 8)}…{tx.hash.slice(-4)}
         <ExternalLink className="h-3 w-3" />
       </a>
+      {tx.status === 'success' && (
+        <button
+          onClick={onDownloadReceipt}
+          className="text-xs text-muted-foreground hover:text-primary"
+          aria-label="Download receipt"
+          title="Download receipt"
+        >
+          Receipt
+        </button>
+      )}
       {tx.status !== 'pending' && (
         <button
           onClick={onDismiss}
@@ -172,7 +207,12 @@ const HorizonRow: React.FC<{ op: HorizonOperation; networkPassphrase: string }> 
       <p className="font-medium capitalize truncate">{op.type.replace(/_/g, ' ')}</p>
       <div className="flex items-center gap-2 mt-0.5">
         <Clock className="h-3 w-3 text-muted-foreground shrink-0" />
-        <span className="text-xs text-muted-foreground">{formatIso(op.created_at)}</span>
+        <span className="text-xs text-muted-foreground" title={normalizeIso(op.created_at)}>
+          {formatIso(op.created_at)}
+        </span>
+        <span className="text-xs text-muted-foreground/70 hidden sm:inline">
+          ({normalizeIso(op.created_at)})
+        </span>
       </div>
     </div>
     <div className="flex items-center gap-3 shrink-0">
@@ -222,6 +262,51 @@ export const TransactionHistory: React.FC = () => {
   const networkPassphrase =
     txs[0]?.networkPassphrase ?? 'Test SDF Network ; September 2015';
 
+  const horizonRecords = useMemo(
+    () => horizonQuery.data?.pages.flatMap((page) => page.records) ?? [],
+    [horizonQuery.data],
+  );
+
+  const handleExportCsv = () => {
+    const rows = [
+      ...txs.map((tx) => ({
+        source: 'local' as const,
+        action: tx.label.replace(/_/g, ' '),
+        status: tx.status,
+        timestampIso: toIsoString(tx.submittedAt),
+        timestampLocal: formatDate(tx.submittedAt),
+        txHash: tx.hash,
+        explorerUrl: explorerTxUrl(tx.hash, tx.networkPassphrase),
+      })),
+      ...horizonRecords.map((op) => ({
+        source: 'horizon' as const,
+        action: op.type.replace(/_/g, ' '),
+        status: op.transaction_successful ? 'success' : 'failed',
+        timestampIso: normalizeIso(op.created_at),
+        timestampLocal: formatIso(op.created_at),
+        txHash: op.transaction_hash,
+        explorerUrl: explorerTxUrl(op.transaction_hash, networkPassphrase),
+      })),
+    ];
+    const csv = buildHistoryCsv(rows);
+    downloadCsv(csv, `transaction-history-${publicKey.slice(0, 8)}.csv`);
+  };
+
+  const handleDownloadReceipt = (tx: TrackedTx) => {
+    const receipt: ReceiptData = {
+      jobId: tx.hash,
+      action: tx.label.replace(/_/g, ' '),
+      status: tx.status,
+      timestampIso: toIsoString(tx.submittedAt),
+      timestampLocal: formatDate(tx.submittedAt),
+      txHash: tx.hash,
+      explorerUrl: explorerTxUrl(tx.hash, tx.networkPassphrase),
+      networkPassphrase: tx.networkPassphrase,
+      walletAddress: publicKey,
+    };
+    downloadReceipt(receipt, `receipt-${tx.hash.slice(0, 8)}.txt`);
+  };
+
   if (!isConnected || !publicKey) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -247,18 +332,29 @@ export const TransactionHistory: React.FC = () => {
               <History className="h-5 w-5" />
               Transaction History
             </h1>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => horizonQuery.refetch()}
-              disabled={horizonQuery.isFetching}
-              className="gap-2"
-            >
-              <RefreshCw
-                className={clsx('h-4 w-4', horizonQuery.isFetching && 'animate-spin')}
-              />
-              Refresh
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportCsv}
+                disabled={txs.length === 0 && horizonRecords.length === 0}
+                className="gap-2"
+              >
+                Export CSV
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => horizonQuery.refetch()}
+                disabled={horizonQuery.isFetching}
+                className="gap-2"
+              >
+                <RefreshCw
+                  className={clsx('h-4 w-4', horizonQuery.isFetching && 'animate-spin')}
+                />
+                Refresh
+              </Button>
+            </div>
           </div>
         </div>
       </header>
@@ -281,7 +377,12 @@ export const TransactionHistory: React.FC = () => {
               <>
                 <ul className="divide-y" aria-label="Local transaction history">
                   {localPageTxs.map((tx) => (
-                    <LocalTxRow key={tx.hash} tx={tx} onDismiss={() => dismiss(tx.hash)} />
+                    <LocalTxRow
+                      key={tx.hash}
+                      tx={tx}
+                      onDismiss={() => dismiss(tx.hash)}
+                      onDownloadReceipt={() => handleDownloadReceipt(tx)}
+                    />
                   ))}
                 </ul>
                 {/* Pagination controls */}
@@ -348,15 +449,13 @@ export const TransactionHistory: React.FC = () => {
             ) : (
               <>
                 <ul className="divide-y" aria-label="On-chain transaction history">
-                  {horizonQuery.data?.pages.flatMap((page) =>
-                    page.records.map((op) => (
-                      <HorizonRow
-                        key={op.id}
-                        op={op}
-                        networkPassphrase={networkPassphrase}
-                      />
-                    )),
-                  )}
+                  {horizonRecords.map((op) => (
+                    <HorizonRow
+                      key={op.id}
+                      op={op}
+                      networkPassphrase={networkPassphrase}
+                    />
+                  ))}
                 </ul>
                 {!hasHorizonData && (
                   <p className="px-4 py-8 text-center text-sm text-muted-foreground">

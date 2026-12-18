@@ -30,6 +30,9 @@ import {
 import { isAddressBlocked } from '@/lib/compliance';
 import { notify } from '@/lib/notify';
 import { ReportAbuse } from '@/components/ReportAbuse';
+import { Markdown } from '@/components/Markdown';
+import { DeliverableUploader } from '@/components/DeliverableUploader';
+import { downloadJobReceipt } from '@/lib/receipts';
 
 /**
  * Number of days after escrow creation beyond which the client may reclaim
@@ -81,6 +84,7 @@ export const JobDetail: React.FC = () => {
   const [submittedDeliverableCid, setSubmittedDeliverableCid] = useState<string | null>(null);
   const deliverableFileRef = useRef<HTMLInputElement>(null);
   const loadMoreBidsRef = useRef<HTMLDivElement>(null);
+  const [isExportingReceipt, setIsExportingReceipt] = useState(false);
 
   const jobIdNum = parseInt(jobId || '0');
 
@@ -403,6 +407,22 @@ export const JobDetail: React.FC = () => {
     }
   };
 
+  const handleDownloadReceipt = async () => {
+    if (!job) return;
+    setIsExportingReceipt(true);
+    try {
+      await downloadJobReceipt(job, {
+        deliverableCid: submittedDeliverableCid,
+        reviews,
+      });
+    } catch (err) {
+      console.error('Receipt export failed:', err);
+      notify.error('Failed to generate the job receipt. Please try again.');
+    } finally {
+      setIsExportingReceipt(false);
+    }
+  };
+
   const handleReclaimFunds = async () => {
     if (!publicKey || !isClient) return;
     const client = getContractClient();
@@ -518,7 +538,9 @@ export const JobDetail: React.FC = () => {
                 </span>
               </div>
               <h1 className="text-3xl lg:text-4xl font-bold text-foreground mb-3">{job.title}</h1>
-              <p className="text-lg text-muted-foreground max-w-3xl">{job.description}</p>
+              <div className="text-lg text-muted-foreground max-w-3xl">
+                <Markdown content={job.description} />
+              </div>
             </div>
 
             {/* Budget & Deadline Card */}
@@ -668,6 +690,22 @@ export const JobDetail: React.FC = () => {
             </Button>
           )}
 
+          {job.status === 'Completed' && (
+            <Button
+              variant="outline"
+              onClick={handleDownloadReceipt}
+              disabled={isExportingReceipt}
+              className="flex-1 sm:flex-none"
+            >
+              {isExportingReceipt ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4 mr-2" />
+              )}
+              Download Receipt
+            </Button>
+          )}
+
           {/* Report abuse — available regardless of wallet connection */}
           <ReportAbuse targetType="job" targetId={String(jobIdNum)} />
         </div>
@@ -787,8 +825,8 @@ export const JobDetail: React.FC = () => {
                     <CardTitle>Full Description</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="prose prose-muted max-w-none whitespace-pre-wrap">
-                      {job.description}
+                    <div className="prose prose-muted max-w-none">
+                      <Markdown content={job.description} />
                     </div>
                   </CardContent>
                 </Card>
@@ -944,9 +982,9 @@ export const JobDetail: React.FC = () => {
                             </span>
                           </div>
                           {review.comment && (
-                            <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                              {review.comment}
-                            </p>
+                            <div className="text-sm text-muted-foreground">
+                              <Markdown content={review.comment} />
+                            </div>
                           )}
                         </div>
                       ))}
@@ -1070,4 +1108,6 @@ export const JobDetail: React.FC = () => {
                                   })}
                                 </span>
                               </div>
-                              <p className="text-muted-foreground text
+                              <div className="text-muted-foreground text-sm">
+                                <Markdown content={bid.proposal} />
+                              </div>
