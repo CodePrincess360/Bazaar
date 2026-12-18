@@ -20,6 +20,9 @@ const Terms = lazy(() => import('./pages/Terms').then((m) => ({ default: m.Terms
 const Privacy = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.Privacy })));
 const Faq = lazy(() => import('./pages/Faq').then((m) => ({ default: m.Faq })));
 const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
+const TransactionHistory = lazy(() =>
+  import('./pages/TransactionHistory').then((m) => ({ default: m.TransactionHistory })),
+);
 
 const Loading = () => (
   <div className="flex h-screen items-center justify-center">
@@ -117,6 +120,11 @@ function App() {
           <Route path="/faq" element={
             <RouteShell name="/faq">
               <Faq />
+            </RouteShell>
+          } />
+          <Route path="/transactions" element={
+            <RouteShell name="/transactions">
+              <TransactionHistory />
             </RouteShell>
           } />
           <Route path="*" element={

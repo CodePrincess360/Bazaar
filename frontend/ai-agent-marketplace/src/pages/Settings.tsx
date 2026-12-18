@@ -10,11 +10,12 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Textarea } from '@/components/ui/Textarea';
 import { useWallet } from '@/contexts/WalletContext';
 import { useStellar } from '@/contexts/StellarContext';
+import { NetworkSwitcher } from '@/components/NetworkSwitcher';
 import { 
   Wallet, User, Shield, Settings as SettingsIcon, Bell, Key, 
   LogOut, Moon, Sun, Globe, ShieldCheck, 
   CreditCard, History, Download, Upload, Eye, EyeOff,
-  Activity, FileText, Star, CheckCircle, Save
+  Activity, FileText, Star, CheckCircle, Save, Network,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import {
@@ -23,7 +24,7 @@ import {
   type NotificationPrefKey,
 } from '@/store/notificationPrefs';
 
-type SettingsTab = 'profile' | 'wallet' | 'notifications' | 'security' | 'appearance';
+type SettingsTab = 'profile' | 'wallet' | 'notifications' | 'security' | 'appearance' | 'network';
 
 export const Settings: React.FC = () => {
   const navigate = useNavigate();
@@ -101,12 +102,13 @@ export const Settings: React.FC = () => {
 
       <main className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-8">
         <Tabs value={activeTab} onValueChange={(val: string) => setActiveTab(val as SettingsTab)} className="space-y-6">
-          <TabsList className="grid w-full grid-cols-5" aria-label="Settings sections">
+          <TabsList className="grid w-full grid-cols-6" aria-label="Settings sections">
             <TabsTrigger value="profile"><User className="h-4 w-4 mr-2" /> Profile</TabsTrigger>
             <TabsTrigger value="wallet"><Wallet className="h-4 w-4 mr-2" /> Wallet</TabsTrigger>
             <TabsTrigger value="notifications"><Bell className="h-4 w-4 mr-2" /> Notifications</TabsTrigger>
             <TabsTrigger value="security"><Shield className="h-4 w-4 mr-2" /> Security</TabsTrigger>
             <TabsTrigger value="appearance"><SettingsIcon className="h-4 w-4 mr-2" /> Appearance</TabsTrigger>
+            <TabsTrigger value="network"><Globe className="h-4 w-4 mr-2" /> Network</TabsTrigger>
           </TabsList>
 
           {/* Profile Tab */}
@@ -248,7 +250,7 @@ export const Settings: React.FC = () => {
                     <TransactionRow type="release" amount="+$450.00" desc="Payment released from Job #38" date="3 days ago" status="completed" />
                     <TransactionRow type="fee" amount="-$4.50" desc="Platform fee (Job #38)" date="3 days ago" status="completed" />
                   </div>
-                  <Button variant="ghost" className="w-full mt-4">View Full History</Button>
+                  <Button variant="ghost" className="w-full mt-4" onClick={() => navigate('/transactions')}>View Full History</Button>
                 </div>
               </CardContent>
             </Card>
@@ -402,8 +404,7 @@ export const Settings: React.FC = () => {
           </TabsContent>
 
           {/* Appearance Tab */}
-          <TabsContent value="appearance" className="space-y-6">
-            <Card>
+          <TabsContent value="appearance" className="space-y-6">            <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Moon className="h-5 w-5" />
@@ -492,6 +493,25 @@ export const Settings: React.FC = () => {
                   </label>
                 </div>
                 <Button variant="outline">Download My Data</Button>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Network Tab */}
+          <TabsContent value="network" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Globe className="h-5 w-5" />
+                  Network Preset
+                </CardTitle>
+                <CardDescription>
+                  Choose which Stellar network to connect to. Switching reloads the
+                  RPC connection and clears any cached data.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <NetworkSwitcher />
               </CardContent>
             </Card>
           </TabsContent>
