@@ -11,6 +11,9 @@ import { NetworkMismatchBanner } from './NetworkMismatchBanner';
 import { Lock } from 'lucide-react';
 import { networkConfig } from '../config/network';
 import { CommandPalette } from './CommandPalette';
+import { useSimulationPreview } from './SimulationPreview';
+import { useStellar } from '../contexts/StellarContext';
+import { prefetchPrimaryRoute } from '../routes/prefetch';
 
 /**
  * nav items that require a connected wallet carry `auth: true`.
@@ -24,6 +27,7 @@ const NAV_ITEMS = [
   { path: '/create-job',       label: 'Post Job',        icon: '📝', auth: true },
   { path: '/register-agent',   label: 'Register Agent',  icon: '🤖', auth: true },
   { path: '/dashboard',        label: 'Dashboard',       icon: '📊', auth: true },
+  { path: '/transactions',     label: 'History',         icon: '📋', auth: true },
 ] as const;
 
 export const Layout: React.FC = () => {
@@ -32,6 +36,15 @@ export const Layout: React.FC = () => {
   const { isConnected, connect } = useWallet();
   const navigate = useNavigate();
   const location = useLocation();
+  const { setSimulationConfirm } = useStellar();
+  const { confirm: simulationConfirm, SimulationPreviewModal } = useSimulationPreview();
+
+  // Register the modal-based confirm function with StellarContext (#286).
+  // This replaces the window.confirm fallback for all invokeContractWrite calls.
+  useEffect(() => {
+    setSimulationConfirm(simulationConfirm);
+    return () => setSimulationConfirm(null);
+  }, [setSimulationConfirm, simulationConfirm]);
 
   const closeCommandPalette = useCallback(() => setIsCommandPaletteOpen(false), []);
 
@@ -218,6 +231,7 @@ export const Layout: React.FC = () => {
         <Outlet />
       </main>
 
+      {SimulationPreviewModal}
       <TransactionStatus />
 
       <CommandPalette

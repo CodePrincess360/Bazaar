@@ -81,10 +81,11 @@ export interface NetworkMismatch {
   actualLabel: string;
 }
 
-export async function assertWalletNetworkMatchesApp(): Promise<void> {
+export async function assertWalletNetworkMatchesApp(expectedPassphrase?: string): Promise<void> {
+  const expected = expectedPassphrase ?? networkConfig.networkPassphrase;
   const walletPassphrase = await freighter.getNetworkDetails().then((d) => d.networkPassphrase);
-  if (walletPassphrase && walletPassphrase !== networkConfig.networkPassphrase) {
-    throw new WalletNetworkMismatchError(networkConfig.networkPassphrase, walletPassphrase);
+  if (walletPassphrase && walletPassphrase !== expected) {
+    throw new WalletNetworkMismatchError(expected, walletPassphrase);
   }
 }
 
@@ -182,13 +183,20 @@ interface WalletContextType extends WalletState {
   refreshBalance: () => Promise<void>;
   isFreighterInstalled: boolean;
   /**
-   * Non-null while the connected Freighter network differs from
-   * `networkConfig.networkPassphrase`. Mutations must be disabled while set.
+   * Non-null while the connected Freighter network differs from the runtime
+   * expected passphrase (updated when the user switches network presets).
+   * Mutations must be disabled while set.
    */
   networkMismatch: NetworkMismatch | null;
   /** Compliance helpers usable before posting or bidding */
   isAddressBlocked: (address: string | null | undefined) => boolean;
   isRegionBlocked: (region: string | null | undefined) => boolean;
+  /**
+   * Update the expected network passphrase used for mismatch detection (#288).
+   * StellarProvider calls this after a successful preset switch so the banner
+   * and signTransaction guard reflect the new network immediately.
+   */
+  setExpectedPassphrase: (passphrase: string) => void;
 }
 
 const WalletContext = createContext<WalletContextType | null>(null);
@@ -219,6 +227,12 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [state, setState] = useState<WalletState>(INITIAL_STATE);
   const queryClient = useQueryClient();
   const [isFreighterInstalled, setIsFreighterInstalled] = useState(false);
+
+  // Runtime expected passphrase — starts as the build-time value and is
+  // updated via setExpectedPassphrase when the user switches network presets.
+  const [expectedPassphrase, setExpectedPassphrase] = useState(
+    networkConfig.networkPassphrase,
+  );
 
   const checkConnection = useCallback(async () => {
     try {
@@ -351,11 +365,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [isConnectedNow]);
 
   const networkMismatch: NetworkMismatch | null =
-    isConnectedNow && walletPassphrase && walletPassphrase !== networkConfig.networkPassphrase
+    isConnectedNow && walletPassphrase && walletPassphrase !== expectedPassphrase
       ? {
-          expected: networkConfig.networkPassphrase,
+          expected: expectedPassphrase,
           actual: walletPassphrase,
-          expectedLabel: networkLabelForPassphrase(networkConfig.networkPassphrase),
+          expectedLabel: networkLabelForPassphrase(expectedPassphrase),
           actualLabel: networkLabelForPassphrase(walletPassphrase),
         }
       : null;
@@ -402,7 +416,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const signTransaction = async (xdr: string, opts?: any): Promise<string> => {
-    await assertWalletNetworkMatchesApp();
+    await assertWalletNetworkMatchesApp(expectedPassphrase);
     const result = await freighter.signTransaction(xdr, opts);
     return result.signedTxXdr;
   };
@@ -447,6 +461,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         networkMismatch,
         isAddressBlocked,
         isRegionBlocked,
+        setExpectedPassphrase,
       }}
     >
       {children}
