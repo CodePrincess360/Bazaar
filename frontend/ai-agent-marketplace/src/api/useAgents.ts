@@ -83,141 +83,81 @@ export function useAgentJobs(agent: Agent | undefined, agentId: number) {
   });
 }
 
-/** Raw contract event shape returned by the marketplace client. */
-export interface ContractEvent {
-  id?: string;
-  type: string;
-  jobId?: number;
-  disputeId?: number;
-  actor?: string;
-  timestamp?: number;
-  ledger?: number;
+export interface AgentReviewsPage {
+  reviews: Review[];
+  /** Total number of reviews when the contract exposes it, otherwise undefined. */
+  total?: number;
 }
 
-const NOTIFICATION_POLL_INTERVAL = 15_000;
-
-function eventKey(event: ContractEvent, index: number): string {
-  return (
-    event.id ??
-    `${event.type}:${event.jobId ?? 'x'}:${event.disputeId ?? 'x'}:${event.ledger ?? index}:${event.timestamp ?? index}`
-  );
-}
-
-/** Map a raw contract event to a notification for the given wallet, or null if irrelevant. */
-export function mapEventToNotification(
-  event: ContractEvent,
-  address: string,
-  index: number,
-): Notification | null {
-  const type = event.type.toLowerCase();
-  const isActor = event.actor === address;
-  const isJobEvent = event.jobId !== undefined;
-  const isDisputeEvent = event.disputeId !== undefined;
-
-  if (!isJobEvent && !isDisputeEvent) return null;
-
-  let title: string;
-  let body: string;
-  let href: string;
-
-  if (isDisputeEvent) {
-    title = 'Dispute update';
-    body = `Dispute #${event.disputeId} has activity.`;
-    href = `/disputes/${event.disputeId}`;
-  } else if (type.includes('bid')) {
-    title = 'New bid';
-    body = `A new bid was placed on job #${event.jobId}.`;
-    href = `/jobs/${event.jobId}`;
-  } else if (type.includes('accept')) {
-    title = 'Bid accepted';
-    body = `Your bid on job #${event.jobId} was accepted.`;
-    href = `/jobs/${event.jobId}`;
-  } else if (type.includes('deliver')) {
-    title = 'Deliverable submitted';
-    body = `A deliverable was submitted for job #${event.jobId}.`;
-    href = `/jobs/${event.jobId}`;
-  } else if (type.includes('complete') || type.includes('approve')) {
-    title = 'Job completed';
-    body = `Job #${event.jobId} has been completed.`;
-    href = `/jobs/${event.jobId}`;
-  } else if (type.includes('dispute')) {
-    title = 'Dispute opened';
-    body = `A dispute was opened on job #${event.jobId}.`;
-    href = event.disputeId !== undefined ? `/disputes/${event.disputeId}` : `/jobs/${event.jobId}`;
-  } else {
-    title = 'Job update';
-    body = `Job #${event.jobId} has new activity.`;
-    href = `/jobs/${event.jobId}`;
-  }
-
-  if (isActor && type.includes('bid')) {
-    body = `Your bid was placed on job #${event.jobId}.`;
-  }
-
-  return {
-    id: eventKey(event, index),
-    type: event.type,
-    title,
-    body,
-    href,
-    jobId: event.jobId,
-    disputeId: event.disputeId,
-    timestamp: event.timestamp ?? Date.now(),
-    read: false,
-  };
-}
-
-/**
- * Fetch contract events relevant to the connected wallet, map them to
- * notifications and sync them into the persisted notification store.
- */
-export function useNotifications(address: string | null) {
-  const { getContractClient } = useStellar();
-  const sync = useNotificationStore((s) => s.sync);
-
-  const query = useQuery<Notification[]>({
-    queryKey: queryKeys.notifications.list(address),
-    queryFn: async () => {
-      const client = getContractClient();
-      if (!client) throw new Error(NOT_CONNECTED);
-      if (!address) return [];
-      const raw: ContractEvent[] =
-        typeof client.getEventsForAddress === 'function'
-          ? await client.getEventsForAddress(address)
-          : [];
-      return raw
-        .map((event, index) => mapEventToNotification(event, address, index))
-        .filter((n): n is Notification => n !== null);
-    },
-    enabled: !!address,
-    staleTime: STALE_TIME.list,
-    refetchInterval: NOTIFICATION_POLL_INTERVAL,
-    refetchIntervalInBackground: false,
-  });
-
-  useEffect(() => {
-    if (query.data) sync(query.data);
-  }, [query.data, sync]);
-
-  return query;
+export interface AgentReviewsOptions {
+  /** Page size override (defaults to PAGE_SIZE). */
+  pageSize?: number;
 }
 
 /** Paginated reviews received by an agent. */
-export function useAgentReviews(agentId: number) {
+export function useAgentReviews(agentId: number, options: AgentReviewsOptions = {}) {
   const { getContractClient } = useStellar();
-  return useInfiniteQuery<Review[]>({
+  const pageSize = options.pageSize ?? PAGE_SIZE;
+  return useInfiniteQuery<AgentReviewsPage>({
     queryKey: queryKeys.agents.reviews(agentId),
     queryFn: async ({ pageParam }) => {
       const offset = (pageParam as number) ?? 0;
       const client = getContractClient();
       if (!client) throw new Error(NOT_CONNECTED);
       const agent = await client.getAgent(agentId);
-      if (!agent) return [];
-      const ids: number[] = await client.getReviewsByReviewee(agent.owner, offset, PAGE_SIZE);
-      return Promise.all(ids.map((id: number) => client.getReview(id)));
+      if (!agent) return { reviews: [], total: 0 };
+      const ids: number[] = await client.getReviewsByReviewee(agent.owner, offset, pageSize);
+      const reviews = await Promise.all(ids.map((id: number) => client.getReview(id)));
+      let total: number | undefined;
+      const maybeCount = (client as unknown as {
+        getReviewCountByReviewee?: (owner: string) => Promise<number>;
+      }).getReviewCountByReviewee;
+      if (typeof maybeCount === 'function') {
+        try {
+          total = await maybeCount.call(client, agent.owner);
+        } catch {
+          total = undefined;
+        }
+      }
+      return { reviews, total };
     },
     initialPageParam: 0,
     enabled: !!agentId,
-    getNextPageParam,
+    getNextPageParam: (lastPage, allPages) => {
+      const next = getNextPageParam(lastPage.reviews, allPages.map((p) => p.reviews));
+      if (next !== undefined) return next;
+      if (lastPage.total !== undefined) {
+        const loaded = allPages.reduce((sum, p) => sum + p.reviews.length, 0);
+        return loaded < lastPage.total ? loaded : undefined;
+      }
+      return undefined;
+    },
   });
+}
+
+export interface RatingDistribution {
+  /** Count of reviews per star level (1..5). */
+  counts: Record<1 | 2 | 3 | 4 | 5, number>;
+  total: number;
+  average: number;
+}
+
+/** Compute the rating distribution (counts per star level and average) from review data. */
+export function computeRatingDistribution(reviews: readonly Review[]): RatingDistribution {
+  const counts: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let sum = 0;
+  let total = 0;
+  for (const review of reviews) {
+    const rating = Math.round(Number((review as unknown as { rating?: number }).rating ?? 0));
+    if (rating >= 1 && rating <= 5) {
+      counts[rating as 1 | 2 | 3 | 4 | 5] += 1;
+      sum += rating;
+      total += 1;
+    }
+  }
+  return {
+    counts,
+    total,
+    average: total > 0 ? sum / total : 0,
+  };
 }
