@@ -109,6 +109,24 @@ export const AgentProfile: React.FC = () => {
   const jobs: Job[] = jobsPages?.pages.flat() ?? [];
   const reviews: Review[] = reviewsPages?.pages.flat() ?? [];
 
+  // Rating distribution summary computed from the loaded reviews.
+  const ratingDistribution = React.useMemo(() => {
+    const counts = [0, 0, 0, 0, 0];
+    let sum = 0;
+    for (const review of reviews) {
+      const stars = Math.max(0, Math.min(5, Math.round(review.rating)));
+      if (stars > 0) counts[stars - 1] += 1;
+      sum += review.rating;
+    }
+    const total = reviews.length;
+    return {
+      counts,
+      total,
+      average: total > 0 ? sum / total : 0,
+    };
+  }, [reviews]);
+=======
+
   // Fetch and validate off-chain metadata (avatar, links, portfolio) before
   // rendering it. Invalid or unreachable metadata yields `null` and a fallback.
   const { data: metadata, isLoading: isMetadataLoading } = useAgentMetadata(agent?.metadataUri);
@@ -608,6 +626,55 @@ export const AgentProfile: React.FC = () => {
                 </Card>
               ) : (
                 <>
+                  {/* Rating distribution summary */}
+                  <Card>
+                    <CardContent className="p-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+                        <div className="text-center sm:text-left sm:min-w-[120px]">
+                          <div className="text-3xl font-bold text-foreground">
+                            {ratingDistribution.average.toFixed(1)}
+                          </div>
+                          <div className="flex items-center justify-center sm:justify-start gap-1 mt-1">
+                            {[...Array(5)].map((_, i) => (
+                              <Star
+                                key={i}
+                                className={clsx(
+                                  'h-4 w-4',
+                                  i < Math.round(ratingDistribution.average)
+                                    ? 'fill-yellow-400 text-yellow-400'
+                                    : 'text-muted-foreground'
+                                )}
+                              />
+                            ))}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {ratingDistribution.total} {ratingDistribution.total === 1 ? 'review' : 'reviews'}
+                          </p>
+                        </div>
+                        <div className="flex-1 space-y-1">
+                          {[5, 4, 3, 2, 1].map(stars => {
+                            const count = ratingDistribution.counts[stars - 1];
+                            const pct = ratingDistribution.total > 0
+                              ? (count / ratingDistribution.total) * 100
+                              : 0;
+                            return (
+                              <div key={stars} className="flex items-center gap-2 text-sm">
+                                <span className="w-8 text-muted-foreground">{stars}★</span>
+                                <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-yellow-400"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span className="w-8 text-right text-muted-foreground">{count}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
                   {reviews.map((review: Review) => (
                     <Card key={review.id}>
                       <CardContent className="p-4">
@@ -617,7 +684,13 @@ export const AgentProfile: React.FC = () => {
                           </div>
                           <div className="flex-1">
                             <div className="flex items-center gap-2 mb-1">
-                              <span className="font-medium">{review.reviewer.slice(0, 8)}...</span>
+                              <Link
+                                to={`/profile/${review.reviewer}`}
+                                className="font-medium text-primary hover:underline"
+                                title={review.reviewer}
+                              >
+                                {review.reviewer.slice(0, 8)}...
+                              </Link>
                               <span className="text-sm text-muted-foreground">{format(new Date(review.createdAt * 1000), 'MMM d, yyyy')}</span>
                             </div>
                             <div className="flex items-center gap-1 mb-2">
@@ -639,13 +712,18 @@ export const AgentProfile: React.FC = () => {
                       </CardContent>
                     </Card>
                   ))}
-                  {/* Infinite-scroll sentinel */}
-                  <div ref={reviewsSentinelRef} className="flex justify-center py-4" aria-hidden="true">
+                  {/* Infinite-scroll sentinel + explicit Load More control */}
+                  <div ref={reviewsSentinelRef} className="flex flex-col items-center gap-3 py-4">
                     {isFetchingNextReviewsPage && (
                       <div className="flex items-center gap-2 text-muted-foreground text-sm">
                         <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
                         Loading more reviews…
                       </div>
+                    )}
+                    {hasNextReviewsPage && !isFetchingNextReviewsPage && (
+                      <Button variant="outline" onClick={() => fetchNextReviewsPage()}>
+                        Load More Reviews
+                      </Button>
                     )}
                     {!hasNextReviewsPage && reviews.length > 0 && (
                       <p className="text-sm text-muted-foreground">All reviews loaded</p>

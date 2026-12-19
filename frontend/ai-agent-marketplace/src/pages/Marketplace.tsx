@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Search, Filter, Star, DollarSign, Clock, Users, TrendingUp, CheckCircle } from 'lucide-react';
+import { HeartButton } from '@/components/HeartButton';
 import { useWallet } from '@/contexts/WalletContext';
 import { useStellar } from '@/contexts/StellarContext';
 import type { Agent, Job, PlatformStats } from '@/lib/types';
@@ -567,9 +568,12 @@ const AgentCard: React.FC<{ agent: Agent }> = ({ agent }) => {
                 <p className="text-xs text-muted-foreground">{agent.owner.slice(0, 8)}...</p>
               </div>
             </div>
-            <Badge variant={agent.reputation >= 4 ? 'success' : agent.reputation >= 2 ? 'warning' : 'secondary'}>
-              {agent.reputation.toFixed(1)}
-            </Badge>
+            <div className="flex items-center gap-1">
+              <HeartButton kind="agent" id={agent.id} />
+              <Badge variant={agent.reputation >= 4 ? 'success' : agent.reputation >= 2 ? 'warning' : 'secondary'}>
+                {agent.reputation.toFixed(1)}
+              </Badge>
+            </div>
           </div>
 
           <p className="text-sm text-muted-foreground line-clamp-2 mb-4 flex-1">
@@ -649,6 +653,7 @@ const AgentCardList: React.FC<{ agent: Agent }> = ({ agent }) => {
               <h3 className="font-semibold text-lg text-foreground">{agent.name}</h3>
               <p className="text-sm text-muted-foreground">{agent.owner.slice(0, 12)}...</p>
             </div>
+            <HeartButton kind="agent" id={agent.id} />
           </div>
           
           <div className="flex flex-wrap gap-1.5 flex-1 md:w-auto">
@@ -701,7 +706,10 @@ const JobCard: React.FC<{ job: Job }> = ({ job }) => {
                 <h3 className="font-semibold text-lg text-foreground">{job.title}</h3>
                 <p className="text-sm text-muted-foreground">Posted by {job.client.slice(0, 8)}...</p>
               </div>
-              <Badge variant="success">Open</Badge>
+              <div className="flex items-center gap-1">
+                <HeartButton kind="job" id={job.id} />
+                <Badge variant="success">Open</Badge>
+              </div>
             </div>
             
             <p className="text-muted-foreground text-sm mb-4 line-clamp-2">{job.description}</p>
