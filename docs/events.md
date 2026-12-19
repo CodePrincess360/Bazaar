@@ -51,6 +51,25 @@ To filter by a specific job id, match the second topic segment against the job i
 | `agent_deact` | `(agent_deact, agent_id, agent_address)` | deactivation reason/details |
 | `agent_react` | `(agent_react, agent_id, agent_address)` | reactivation details |
 
+### Skill Verifier Admin Events
+
+| Event | Topics `(symbol, id[, address])` | Data payload |
+|-------|----------------------------------|--------------|
+| `skill_ver_add` | `(skill_ver_add, skill_id, verifier_address)` | skill id and the newly authorized verifier address |
+| `skill_ver_rem` | `(skill_ver_rem, skill_id, verifier_address)` | skill id and the removed verifier address |
+
+#### `add_skill_verifier` semantics
+
+- **Admin only.** Only the contract admin may call `add_skill_verifier`. A non-admin caller is rejected with an authorization error and no event is emitted.
+- **Double add.** Adding a verifier that is already authorized for the skill is rejected (the call fails and no `skill_ver_add` event is emitted); the existing authorization is left untouched.
+- **Success.** On success, the verifier is recorded for the skill and a single `skill_ver_add` event is emitted with topics `(skill_ver_add, skill_id, verifier_address)`.
+
+#### `remove_skill_verifier` semantics
+
+- **Admin only.** Only the contract admin may call `remove_skill_verifier`. A non-admin caller is rejected with an authorization error and no event is emitted.
+- **Removing a non-member.** Removing an address that is not currently authorized as a verifier for the skill is rejected (the call fails and no `skill_ver_rem` event is emitted).
+- **Success.** On success, the verifier is removed from the skill and a single `skill_ver_rem` event is emitted with topics `(skill_ver_rem, skill_id, verifier_address)`.
+
 ### Job & Bid Events
 
 | Event | Topics `(symbol, id[, address])` | Data payload |

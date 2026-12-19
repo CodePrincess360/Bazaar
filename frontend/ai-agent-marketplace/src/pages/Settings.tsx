@@ -23,6 +23,7 @@ import {
   type NotificationPrefs,
   type NotificationPrefKey,
 } from '@/store/notificationPrefs';
+import { useSavedItems } from '@/store/savedItems';
 
 type SettingsTab = 'profile' | 'wallet' | 'notifications' | 'security' | 'appearance' | 'network';
 
@@ -66,6 +67,42 @@ export const Settings: React.FC = () => {
   const notifications = useNotificationPrefs((s) => s.prefs);
   const setNotificationPref = useNotificationPrefs((s) => s.setPref);
   const [showPrivateKey, setShowPrivateKey] = useState(false);
+
+  // ── Saved items (localStorage, per address) ───────────────────────────────
+  const savedItems = useSavedItems(publicKey ?? null);
+  const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
+  const [confirmClearSaved, setConfirmClearSaved] = useState(false);
+
+  const showSavedFeedback = (message: string) => {
+    setSavedFeedback(message);
+    setTimeout(() => setSavedFeedback(null), 2500);
+  };
+
+  const handleExportSaved = () => {
+    const payload = {
+      address: publicKey,
+      exportedAt: new Date().toISOString(),
+      savedJobs: savedItems.savedJobs,
+      favouriteAgents: savedItems.favouriteAgents,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `saved-items-${publicKey?.slice(0, 8) ?? 'unknown'}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showSavedFeedback('Saved jobs and favourite agents exported.');
+  };
+
+  const handleClearSaved = () => {
+    savedItems.clear();
+    setConfirmClearSaved(false);
+    showSavedFeedback('Saved jobs and favourite agents cleared.');
+  };
+  // ──────────────────────────────────────────────────────────────────────────
 
   if (!isConnected) {
     return (
@@ -493,6 +530,58 @@ export const Settings: React.FC = () => {
                   </label>
                 </div>
                 <Button variant="outline">Download My Data</Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Star className="h-5 w-5" />
+                  Saved Items
+                </CardTitle>
+                <CardDescription>
+                  Export or clear the jobs and agents you have shortlisted on this device for{' '}
+                  <span className="font-mono">{shortAddress}</span>
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">Saved Jobs &amp; Favourite Agents</p>
+                    <p className="text-sm text-muted-foreground">
+                      {savedItems.savedJobs.length} saved job{savedItems.savedJobs.length === 1 ? '' : 's'} ·{' '}
+                      {savedItems.favouriteAgents.length} favourite agent{savedItems.favouriteAgents.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={handleExportSaved} className="gap-2">
+                      <Download className="h-4 w-4" />
+                      Export
+                    </Button>
+                    {confirmClearSaved ? (
+                      <>
+                        <Button variant="destructive" size="sm" onClick={handleClearSaved}>
+                          Confirm Clear
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setConfirmClearSaved(false)}>
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setConfirmClearSaved(true)}
+                        disabled={savedItems.savedJobs.length === 0 && savedItems.favouriteAgents.length === 0}
+                      >
+                        Clear
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {savedFeedback && (
+                  <p className="text-sm text-green-500">{savedFeedback}</p>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

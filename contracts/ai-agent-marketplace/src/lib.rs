@@ -16,6 +16,9 @@ use soroban_sdk::{
     token::TokenClient,
 };
 
+pub use crate::errors::*;
+pub use crate::types::*;
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Agent {
@@ -3481,20 +3484,41 @@ impl AiAgentMarketplace {
     }
 }
 
-#[cfg(test)]
-mod test;
-
-#[cfg(test)]
-mod budget_test;
+pub mod types;
+pub mod errors;
 
 #[cfg(test)]
 mod test_support;
+
+#[cfg(test)]
+mod agents_test;
+
+#[cfg(test)]
+mod jobs_test;
+
+#[cfg(test)]
+mod bids_test;
+
+#[cfg(test)]
+mod admin_test;
+
+#[cfg(test)]
+mod budget_test;
 
 #[cfg(test)]
 mod negative_update_agent_test;
 
 #[cfg(test)]
 mod negative_verify_skill_test;
+
+#[cfg(test)]
+mod negative_skill_verifier_test;
+
+#[cfg(test)]
+mod negative_set_paused_test;
+
+#[cfg(test)]
+mod ttl_test;
 
 #[cfg(test)]
 mod negative_post_job_test;
@@ -3504,3 +3528,15 @@ mod negative_cancel_job_test;
 
 #[cfg(test)]
 mod bid_expiry_test;
+
+#[cfg(test)]
+mod treasury_test;
+
+#[cfg(test)]
+mod upgrade_test;
+
+#[cfg(test)]
+mod stress_test;
+
+#[cfg(test)]
+mod failure_atomicity_test;

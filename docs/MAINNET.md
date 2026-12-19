@@ -31,6 +31,48 @@ Phased rollout for real-funds USDC on the AI Agent Marketplace.
 - [ ] Monitoring and escrow reconciliation jobs green for 30 days
 - [ ] Go/no-go checklist signed by admin multisig
 
+## Reproducible WASM build & release hash verification
+
+Every tagged release publishes a deterministic WASM artifact and its SHA-256 hash so
+users can confirm that the deployed bytecode matches the tagged source (#270).
+
+**Pinned toolchain**
+
+- Rust `1.81.0` (with the `wasm32-unknown-unknown` target)
+- `binaryen` `version_115` (provides `wasm-opt`)
+
+**Build commands**
+
+```bash
+rustup toolchain install 1.81.0 --profile minimal
+rustup target add wasm32-unknown-unknown --toolchain 1.81.0
+
+cargo +1.81.0 build --locked --release --target wasm32-unknown-unknown
+wasm-opt -Oz \
+  target/wasm32-unknown-unknown/release/<contract>.wasm \
+  -o <contract>.optimized.wasm
+sha256sum <contract>.optimized.wasm
+```
+
+The same steps run inside the containerised build in CI, so the resulting hash is
+stable across machines.
+
+**Where the hash is published**
+
+Each GitHub Release lists the optimized `.wasm` artifact and its SHA-256 hash in the
+release assets and release notes.
+
+**Verifying a deployment**
+
+1. Check out the release tag: `git checkout <tag>`.
+2. Rebuild using the pinned toolchain and commands above.
+3. Compute the hash of your local artifact: `sha256sum <contract>.optimized.wasm`.
+4. Compare it with the hash published in the GitHub Release notes/assets.
+5. Fetch the on-chain WASM for the deployed contract and hash it:
+   `stellar contract fetch --id <contract-id> --out deployed.wasm && sha256sum deployed.wasm`.
+6. All three hashes (local build, release notes, on-chain) must match. Any mismatch
+   means the deployed bytecode does not correspond to the tagged source.
+
 ## Mainnet issue checklist
 
 | Issue | Topic |
@@ -46,3 +88,4 @@ Phased rollout for real-funds USDC on the AI Agent Marketplace.
 | #163 | Treasury address |
 | #164 | Admin multisig |
 | #176 | Security disclosure policy |
+| #270 | Reproducible WASM build & published release hash (see above) |

@@ -1,19 +1,51 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype,
-    testutils::Address as _,
-    token::{StellarAssetClient, TokenClient},
-    Address, Env, Vec,
+    testutils::{Address as _, Events},
+    token::StellarAssetClient,
+    Address, Env, String, Vec,
 };
 
 use super::{AiAgentMarketplace, AiAgentMarketplaceClient};
 
+/// Sensible defaults used by the shared fixture helpers.
+pub const DEFAULT_PLATFORM_FEE_BPS: u32 = 100;
+pub const DEFAULT_MIN_JOB_BUDGET: i128 = 10_000_000;
+pub const DEFAULT_MAX_JOB_DEADLINE_DAYS: u32 = 30;
+pub const DEFAULT_DISPUTE_WINDOW_DAYS: u32 = 7;
+pub const DEFAULT_MIN_AGENT_REPUTATION_TO_BID: u32 = 0;
+pub const DEFAULT_PLATFORM_FEE_BPS_DISPUTE: u32 = 200;
+pub const DEFAULT_ESCROW_EXPIRY_DAYS: u32 = 30;
+pub const DEFAULT_REQUIRE_SKILL_VERIFICATION: bool = false;
+
+/// Creates a fresh Stellar asset contract (USDC stand-in) and returns its address.
 pub fn token(e: &Env) -> Address {
     let issuer = Address::generate(e);
     e.register_stellar_asset_contract_v2(issuer).address()
 }
 
+/// Creates a token and mints `amount` to `to`.
+pub fn funded_token(e: &Env, to: &Address, amount: i128) -> Address {
+    let token = token(e);
+    mint(e, &token, to, amount);
+    token
+}
+
+/// Mints `amount` of `token` to `to`.
+pub fn mint(e: &Env, token: &Address, to: &Address, amount: i128) {
+    StellarAssetClient::new(e, token).mint(to, &amount);
+}
+
+/// Registers the marketplace contract and initializes it with default config.
+pub fn setup(e: &Env) -> (AiAgentMarketplaceClient<'_>, Address, Address) {
+    let admin = Address::generate(e);
+    let usdc = token(e);
+    let client = init_client(e, &admin, &usdc);
+    (client, admin, usdc)
+}
+
+/// Registers the marketplace contract and initializes it with default config,
+/// using the supplied admin and token.
 pub fn init_client(e: &Env, admin: &Address, usdc: &Address) -> AiAgentMarketplaceClient<'_> {
     let id = e.register_contract(None, AiAgentMarketplace);
     let client = AiAgentMarketplaceClient::new(e, &id);
@@ -21,113 +53,194 @@ pub fn init_client(e: &Env, admin: &Address, usdc: &Address) -> AiAgentMarketpla
         .initialize(
             admin,
             usdc,
-            &100,
-            &10_000_000,
-            &30,
-            &7,
+            &DEFAULT_PLATFORM_FEE_BPS,
+            &DEFAULT_MIN_JOB_BUDGET,
+            &DEFAULT_MAX_JOB_DEADLINE_DAYS,
+            &DEFAULT_DISPUTE_WINDOW_DAYS,
             admin,
             admin,
-            &0,
-            &200,
-            &30,
+            &DEFAULT_MIN_AGENT_REPUTATION_TO_BID,
+            &DEFAULT_PLATFORM_FEE_BPS_DISPUTE,
+            &DEFAULT_ESCROW_EXPIRY_DAYS,
             &Vec::new(e),
-            &false,
+            &DEFAULT_REQUIRE_SKILL_VERIFICATION,
         )
         .expect("initialize");
     client
 }
 
-/// Shared helper for authorisation tests.
-///
-/// Invokes `call` **without** `mock_all_auths` and asserts that it fails both
-/// when the required signer is absent and when a different (wrong) address
-/// signs. This keeps per-entrypoint auth tests short and avoids blanket
-/// `mock_all_auths` masking missing-auth bugs.
-///
-/// `call` is invoked twice: once with no auth mocked at all, and once with
-/// `wrong_signer` mocked as the only authoriser. In both cases the call must
-/// return `Err`.
-pub fn assert_requires_auth<F>(e: &Env, wrong_signer: &Address, call: F)
-where
-    F: Fn() -> Result<(), soroban_sdk::Error>,
-{
-    // 1. No signer present at all -> must fail.
-    let absent = call();
-    assert!(
-        absent.is_err(),
-        "entrypoint succeeded without the required signer"
-    );
-
-    // 2. A different address signs -> must fail.
-    e.mock_auths(&[soroban_sdk::testutils::MockAuth {
-        address: wrong_signer,
-        invoke: &soroban_sdk::testutils::MockAuthInvoke {
-            contract: &wrong_signer.clone(),
-            fn_name: "noop",
-            args: ().into_val(e),
-            sub_invokes: &[],
-        },
-    }]);
-    let wrong = call();
-    assert!(
-        wrong.is_err(),
-        "entrypoint succeeded when a different address signed"
-    );
+/// Registers an agent with a default name/description and returns its address.
+pub fn register_agent(e: &Env, client: &AiAgentMarketplaceClient<'_>) -> Address {
+    let agent = Address::generate(e);
+    client
+        .register_agent(
+            &agent,
+            &String::from_str(e, "agent"),
+            &String::from_str(e, "test agent"),
+            &Vec::new(e),
+        )
+        .expect("register_agent");
+    agent
 }
 
-/// Mock token that behaves like a fee-on-transfer token: `transfer` moves less
-/// than the requested amount (a 10% fee is withheld). Used by token edge-case
-/// tests to detect short transfers or document fee-on-transfer tokens as
-/// unsupported.
-#[contracttype]
-#[derive(Clone)]
-pub enum ShortTransferDataKey {
-    Balance(Address),
+/// Posts a job funded by `client_addr` with default title/description and returns its id.
+pub fn post_job(
+    e: &Env,
+    client: &AiAgentMarketplaceClient<'_>,
+    client_addr: &Address,
+    usdc: &Address,
+    budget: i128,
+) -> u64 {
+    mint(e, usdc, client_addr, budget);
+    client
+        .post_job(
+            client_addr,
+            &String::from_str(e, "job"),
+            &String::from_str(e, "test job"),
+            &budget,
+            &DEFAULT_MAX_JOB_DEADLINE_DAYS,
+            &Vec::new(e),
+        )
+        .expect("post_job")
 }
 
-#[contract]
-pub struct ShortTransferToken;
+/// Places a bid on `job_id` from `agent` with the given amount and returns the bid id.
+pub fn place_bid(
+    e: &Env,
+    client: &AiAgentMarketplaceClient<'_>,
+    job_id: u64,
+    agent: &Address,
+    amount: i128,
+) -> u64 {
+    client
+        .place_bid(
+            &job_id,
+            agent,
+            &amount,
+            &DEFAULT_MAX_JOB_DEADLINE_DAYS,
+            &String::from_str(e, "bid"),
+        )
+        .expect("place_bid")
+}
 
-#[contractimpl]
-impl ShortTransferToken {
-    /// Mint `amount` to `to` (test-only helper).
-    pub fn mint(e: Env, to: Address, amount: i128) {
-        let key = ShortTransferDataKey::Balance(to);
-        let prev: i128 = e.storage().persistent().get(&key).unwrap_or(0);
-        e.storage().persistent().set(&key, &(prev + amount));
+/// Accepts `bid_id` on `job_id` as `client_addr`.
+pub fn accept_bid(
+    e: &Env,
+    client: &AiAgentMarketplaceClient<'_>,
+    job_id: u64,
+    bid_id: u64,
+    client_addr: &Address,
+) {
+    client
+        .accept_bid(&job_id, &bid_id, client_addr)
+        .expect("accept_bid");
+}
+
+/// Snapshot of all relevant contract getters, used to assert state is untouched
+/// by failed calls and preserved across upgrades.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateSnapshot {
+    pub config: super::Config,
+    pub job_counter: u64,
+    pub bid_counter: u64,
+    pub platform_stats: super::PlatformStats,
+    pub jobs: Vec<super::Job>,
+    pub bids: Vec<super::Bid>,
+    pub escrows: Vec<super::Escrow>,
+    pub agents: Vec<super::Agent>,
+    pub reviews: Vec<super::Review>,
+    pub claimables: Vec<(Address, i128)>,
+    pub denylist: Vec<Address>,
+    pub paused: bool,
+}
+
+/// Captures all relevant getters into a comparable snapshot.
+pub fn snapshot_state(
+    e: &Env,
+    client: &AiAgentMarketplaceClient<'_>,
+    job_ids: &[u64],
+    bid_ids: &[u64],
+    agents: &[Address],
+    clients: &[Address],
+) -> StateSnapshot {
+    let mut jobs = Vec::new(e);
+    for id in job_ids {
+        if let Ok(job) = client.try_get_job(id) {
+            if let Some(job) = job {
+                jobs.push_back(job);
+            }
+        }
     }
 
-    pub fn balance(e: Env, id: Address) -> i128 {
-        e.storage()
-            .persistent()
-            .get(&ShortTransferDataKey::Balance(id))
-            .unwrap_or(0)
+    let mut bids = Vec::new(e);
+    for id in bid_ids {
+        if let Ok(bid) = client.try_get_bid(id) {
+            if let Some(bid) = bid {
+                bids.push_back(bid);
+            }
+        }
     }
 
-    /// Transfers only 90% of `amount` to `to`, simulating a fee-on-transfer
-    /// token. Returns the amount actually transferred.
-    pub fn transfer(e: Env, from: Address, to: Address, amount: i128) -> i128 {
-        from.require_auth();
-        let from_key = ShortTransferDataKey::Balance(from.clone());
-        let from_bal: i128 = e.storage().persistent().get(&from_key).unwrap_or(0);
-        assert!(from_bal >= amount, "insufficient balance");
+    let mut escrows = Vec::new(e);
+    for id in job_ids {
+        if let Ok(escrow) = client.try_get_escrow(id) {
+            if let Some(escrow) = escrow {
+                escrows.push_back(escrow);
+            }
+        }
+    }
 
-        let fee = amount / 10;
-        let sent = amount - fee;
+    let mut agent_states = Vec::new(e);
+    for agent in agents {
+        if let Ok(state) = client.try_get_agent(agent) {
+            if let Some(state) = state {
+                agent_states.push_back(state);
+            }
+        }
+    }
 
-        e.storage().persistent().set(&from_key, &(from_bal - amount));
-        let to_key = ShortTransferDataKey::Balance(to);
-        let to_bal: i128 = e.storage().persistent().get(&to_key).unwrap_or(0);
-        e.storage().persistent().set(&to_key, &(to_bal + sent));
-        sent
+    let mut reviews = Vec::new(e);
+    for id in job_ids {
+        if let Ok(review) = client.try_get_review(id) {
+            if let Some(review) = review {
+                reviews.push_back(review);
+            }
+        }
+    }
+
+    let mut claimables = Vec::new(e);
+    for addr in clients.iter().chain(agents.iter()) {
+        if let Ok(amount) = client.try_get_claimable(addr) {
+            claimables.push_back((addr.clone(), amount));
+        }
+    }
+
+    let mut denylist = Vec::new(e);
+    for addr in clients.iter().chain(agents.iter()) {
+        if let Ok(denied) = client.try_is_denied(addr) {
+            if denied {
+                denylist.push_back(addr.clone());
+            }
+        }
+    }
+
+    StateSnapshot {
+        config: client.get_config(),
+        job_counter: client.get_job_counter(),
+        bid_counter: client.get_bid_counter(),
+        platform_stats: client.get_platform_stats(),
+        jobs,
+        bids,
+        escrows,
+        agents: agent_states,
+        reviews,
+        claimables,
+        denylist,
+        paused: client.is_paused(),
     }
 }
 
-/// Deploy the short-transfer (fee-on-transfer-like) mock token and return its
-/// address.
-pub fn short_transfer_token(e: &Env) -> Address {
-    e.register_contract(None, ShortTransferToken)
+/// Returns the number of events emitted by the contract so far.
+pub fn event_count(e: &Env) -> usize {
+    e.events().all().len()
 }
-</｜｜DSML｜｜ parameter>
-</｜｜DSML｜｜ invoke>
-</｜｜DSML｜｜ calls>
