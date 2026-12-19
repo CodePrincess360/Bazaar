@@ -16,6 +16,9 @@ use soroban_sdk::{
     token::TokenClient,
 };
 
+pub use crate::errors::*;
+pub use crate::types::*;
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Agent {
@@ -3480,6 +3483,9 @@ impl AiAgentMarketplace {
         Ok(new_id)
     }
 }
+
+pub mod types;
+pub mod errors;
 
 #[cfg(test)]
 mod test;

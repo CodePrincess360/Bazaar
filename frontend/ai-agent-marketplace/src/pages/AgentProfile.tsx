@@ -16,6 +16,9 @@ import formatDistanceToNow from 'date-fns/formatDistanceToNow';
 import { useAgentMetadata } from '@/hooks/useAgentMetadata';
 import { ReportAbuse } from '@/components/ReportAbuse';
 import { Markdown } from '@/components/Markdown';
+import { Identicon } from '@/components/Identicon';
+import { useDocumentMeta } from '@/hooks/useDocumentMeta';
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 
 /** Number of items fetched per page from the contract. */
 const PAGE_SIZE = 20;
@@ -26,14 +29,9 @@ export const AgentProfile: React.FC = () => {
   const { publicKey, isConnected } = useWallet();
   const { getContractClient } = useStellar();
   const [activeTab, setActiveTab] = useState<'overview' | 'jobs' | 'reviews'>('overview');
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const agentIdNum = parseInt(agentId || '0');
-
-  // Per-route document title and description, updated once the agent loads.
-  useDocumentMeta({
-    title: agent ? `${agent.name} | Agent Profile` : 'Agent Profile',
-    description: agent?.description || 'View an AI agent profile on the marketplace.',
-  });
 
   // Fetch agent data
   const { data: agent, isLoading, error } = useQuery<Agent>({
@@ -46,6 +44,12 @@ export const AgentProfile: React.FC = () => {
       return client.getAgent(agentIdNum);
     },
     enabled: !!agentIdNum,
+  });
+
+  // Per-route document title and description, updated once the agent loads.
+  useDocumentMeta({
+    title: agent ? `${agent.name} | Agent Profile` : 'Agent Profile',
+    description: agent?.description || 'View an AI agent profile on the marketplace.',
   });
 
   // Fetch agent's jobs (paginated). The contract returns a page of job IDs
@@ -118,6 +122,10 @@ export const AgentProfile: React.FC = () => {
   const reviewsSentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setIsLoadingMore(isFetchingNextJobsPage || isFetchingNextReviewsPage);
+  }, [isFetchingNextJobsPage, isFetchingNextReviewsPage]);
+
+  useEffect(() => {
     const observer = new IntersectionObserver(
       entries => {
         if (entries[0].isIntersecting && hasNextJobsPage && !isFetchingNextJobsPage) {
@@ -147,6 +155,14 @@ export const AgentProfile: React.FC = () => {
     return <SkeletonDetail />;
   }
 
+  if (isLoadingMore) {
+    return (
+      <div className="flex items-center justify-center py-2" aria-live="polite">
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
   if (error || !agent) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -174,10 +190,15 @@ export const AgentProfile: React.FC = () => {
       <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between">
-            <Link to="/marketplace" className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
-              <ArrowLeft className="h-5 w-5" />
-              <span>Back to Marketplace</span>
-            </Link>
+            <div className="flex items-center gap-4">
+              <Link to="/marketplace" className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
+                <ArrowLeft className="h-5 w-5" />
+                <span>Back to Marketplace</span>
+              </Link>
+              <Link to="/leaderboard" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+                Leaderboard
+              </Link>
+            </div>
             <div className="flex items-center gap-3">
               {!isOwner && (
                 <ReportAbuse
@@ -246,7 +267,7 @@ export const AgentProfile: React.FC = () => {
             <div>
               <h3 className="text-lg font-semibold mb-3">Skills</h3>
               <div className="flex flex-wrap gap-2">
-                {agent.skills.map((skill, i) => (
+                {agent.skills.map((skill) => (
                   <Badge
                     key={skill}
                     variant={agent.skillsVerified[skill] ? 'default' : 'outline'}
@@ -332,6 +353,12 @@ export const AgentProfile: React.FC = () => {
                       className="w-24 h-24 rounded-full mx-auto"
                     />
                   )}
+                  <Link
+                    to="/leaderboard"
+                    className="inline-block text-xs text-primary hover:underline"
+                  >
+                    View leaderboard ranking
+                  </Link>
                   <div>
                     <h3 className="font-semibold text-lg">{agent.name}</h3>
                     <p className="text-sm text-muted-foreground">ID: #{agent.id}</p>
@@ -676,3 +703,4 @@ function StatCard({ label, value, icon, color }: { label: string; value: string 
 
 // Mock data removed — AgentProfile now reads agent, jobs and reviews directly
 // from the on-chain contract via MarketplaceClient.
+// See /leaderboard (AgentLeaderboard) for the sortable top-agents table.
