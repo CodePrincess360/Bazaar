@@ -22,6 +22,8 @@ const MAINNET_TX_MAX_INSTRUCTIONS: u64 = 100_000_000;
 const MAINNET_TX_MAX_MEMORY_BYTES: u64 = 41_943_040;
 /// No entrypoint may use more than this share of a limit.
 const MAX_LIMIT_PCT: u64 = 70;
+/// Heaviest entrypoints must stay under this stricter share of a limit.
+const HEAVY_LIMIT_PCT: u64 = 50;
 
 fn measure<T>(env: &Env, name: &str, f: impl FnOnce() -> T) -> T {
     env.budget().reset_unlimited();
@@ -196,4 +198,196 @@ fn budget_per_entrypoint_within_mainnet_limits() {
     measure(&env, "add_to_denylist", || market.add_to_denylist(&admin, &Address::generate(&env)));
     measure(&env, "get_all_jobs", || market.get_all_jobs(&0, &50));
     measure(&env, "get_all_agents", || market.get_all_agents(&0, &50));
+}
+
+/// Asserts that a measured cost stays under `HEAVY_LIMIT_PCT` of the mainnet
+/// per-transaction limits.  Used by the heaviest-entrypoint regression tests.
+fn assert_heavy_budget(env: &Env, name: &str) {
+    let cpu = env.budget().cpu_instruction_cost();
+    let mem = env.budget().memory_bytes_cost();
+    let cpu_pct = cpu * 100 / MAINNET_TX_MAX_INSTRUCTIONS;
+    let mem_pct = mem * 100 / MAINNET_TX_MAX_MEMORY_BYTES;
+
+    std::println!("| {name} | {cpu} | {cpu_pct}% | {mem} | {mem_pct}% |");
+
+    assert!(
+        cpu * 100 <= MAINNET_TX_MAX_INSTRUCTIONS * HEAVY_LIMIT_PCT,
+        "{name} uses {cpu} instructions ({cpu_pct}% of the mainnet limit, budget {HEAVY_LIMIT_PCT}%)"
+    );
+    assert!(
+        mem * 100 <= MAINNET_TX_MAX_MEMORY_BYTES * HEAVY_LIMIT_PCT,
+        "{name} uses {mem} memory bytes ({mem_pct}% of the mainnet limit, budget {HEAVY_LIMIT_PCT}%)"
+    );
+}
+
+/// Shared fixture for the heavy-entrypoint regression tests.
+struct HeavyFixture {
+    env: Env,
+    admin: Address,
+    client: Address,
+    agent: Address,
+    market: AiAgentMarketplaceClient<'static>,
+    budget: i128,
+}
+
+fn heavy_fixture() -> HeavyFixture {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let client = Address::generate(&env);
+    let agent = Address::generate(&env);
+
+    let usdc = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let usdc_admin = StellarAssetClient::new(&env, &usdc);
+    usdc_admin.mint(&client, &100_000_000_000);
+
+    let contract_id = env.register_contract(None, AiAgentMarketplace);
+    let market = AiAgentMarketplaceClient::new(&env, &contract_id);
+
+    market.initialize(
+        &admin,
+        &usdc,
+        &100,
+        &10_000_000,
+        &30,
+        &7,
+        &0,
+        &admin,
+        &admin,
+        &0,
+        &200,
+        &30,
+        &Vec::new(&env),
+        &false,
+        &50,
+    );
+
+    market.register_agent(
+        &agent,
+        &String::from_str(&env, "Agent"),
+        &String::from_str(&env, "Summarises documents"),
+        &skills(&env),
+        &100_000_000,
+        &String::from_str(&env, "ipfs://agent"),
+    );
+
+    HeavyFixture {
+        env,
+        admin,
+        client,
+        agent,
+        market,
+        budget: 1_000_000_000,
+    }
+}
+
+#[test]
+fn budget_place_bid_with_large_bid_list() {
+    let f = heavy_fixture();
+    let env = &f.env;
+
+    let job_id = f.market.post_job(
+        &f.client,
+        &String::from_str(env, "Crowded"),
+        &String::from_str(env, "Job with a large bid list"),
+        &skills(env),
+        &f.budget,
+        &7,
+    );
+
+    // Fill the bid list to the cap so place_bid runs against a full list.
+    for _ in 0..49 {
+        let bidder = Address::generate(env);
+        f.market.place_bid(
+            &bidder,
+            &job_id,
+            &f.budget,
+            &5,
+            &String::from_str(env, "p"),
+            &0,
+        );
+    }
+
+    env.budget().reset_unlimited();
+    f.market.place_bid(
+        &f.agent,
+        &job_id,
+        &f.budget,
+        &5,
+        &String::from_str(env, "proposal"),
+        &0,
+    );
+    assert_heavy_budget(env, "place_bid (large bid list)");
+}
+
+#[test]
+fn budget_accept_bid_with_large_bid_list() {
+    let f = heavy_fixture();
+    let env = &f.env;
+
+    let job_id = f.market.post_job(
+        &f.client,
+        &String::from_str(env, "Crowded"),
+        &String::from_str(env, "Job with a large bid list"),
+        &skills(env),
+        &f.budget,
+        &7,
+    );
+
+    let mut last_bid_id = 0u64;
+    for _ in 0..50 {
+        let bidder = Address::generate(env);
+        last_bid_id = f.market.place_bid(
+            &bidder,
+            &job_id,
+            &f.budget,
+            &5,
+            &String::from_str(env, "p"),
+            &0,
+        );
+    }
+
+    env.budget().reset_unlimited();
+    f.market.accept_bid(&f.client, &job_id, &last_bid_id);
+    assert_heavy_budget(env, "accept_bid (large bid list)");
+}
+
+#[test]
+fn budget_resolve_dispute() {
+    let f = heavy_fixture();
+    let env = &f.env;
+
+    let job_id = f.market.post_job(
+        &f.client,
+        &String::from_str(env, "Translate"),
+        &String::from_str(env, "Translate a report"),
+        &skills(env),
+        &f.budget,
+        &7,
+    );
+    let bid_id = f.market.place_bid(
+        &f.agent,
+        &job_id,
+        &f.budget,
+        &5,
+        &String::from_str(env, "p"),
+        &0,
+    );
+    f.market.accept_bid(&f.client, &job_id, &bid_id);
+    let dispute_id = f.market.raise_dispute(
+        &f.client,
+        &job_id,
+        &String::from_str(env, "late"),
+        &String::from_str(env, "ipfs://evidence"),
+    );
+
+    env.budget().reset_unlimited();
+    f.market.resolve_dispute(
+        &f.admin,
+        &dispute_id,
+        &String::from_str(env, "split"),
+        &Some(50),
+    );
+    assert_heavy_budget(env, "resolve_dispute");
 }

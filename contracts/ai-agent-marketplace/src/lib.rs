@@ -3497,6 +3497,15 @@ mod negative_update_agent_test;
 mod negative_verify_skill_test;
 
 #[cfg(test)]
+mod negative_skill_verifier_test;
+
+#[cfg(test)]
+mod negative_set_paused_test;
+
+#[cfg(test)]
+mod ttl_test;
+
+#[cfg(test)]
 mod negative_post_job_test;
 
 #[cfg(test)]

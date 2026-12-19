@@ -83,6 +83,15 @@ jobs:
           cargo test --all pause
           cargo test --all upgrade
 
+      # Verifier admin negative paths, pause safety controls and TTL expiry
+      # behaviour are release blockers; run them explicitly so a regression
+      # fails CI even if test filtering elsewhere changes.
+      - name: Test skill verifier, set_paused & TTL suites
+        run: |
+          cargo test --all skill_verifier
+          cargo test --all set_paused
+          cargo test --all ttl
+
       # Fails if any entrypoint exceeds 70% of the mainnet CPU or memory
       # limits (see docs/BUDGETS.md).
       - name: Budget regression check
