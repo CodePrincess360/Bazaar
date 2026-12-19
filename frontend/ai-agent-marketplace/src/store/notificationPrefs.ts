@@ -63,3 +63,64 @@ export function isToastEnabled(category?: NotificationCategory): boolean {
   if (!category) return true;
   return useNotificationPrefs.getState().prefs[PUSH_KEY[category]];
 }
+
+export type NotificationKind = 'bid' | 'accepted' | 'deliverable' | 'dispute';
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  message?: string;
+  /** Route the bell item links to when clicked. */
+  href: string;
+  /** ISO timestamp of the originating contract event. */
+  createdAt: string;
+  /** Address the notification belongs to (lowercased). */
+  address?: string;
+}
+
+interface NotificationCentreState {
+  notifications: AppNotification[];
+  readIds: string[];
+  setNotifications: (notifications: AppNotification[]) => void;
+  markAsRead: (id: string) => void;
+  markAllAsRead: () => void;
+  unreadCount: () => number;
+}
+
+export const useNotificationCentre = create<NotificationCentreState>()(
+  persist(
+    (set, get) => ({
+      notifications: [],
+      readIds: [],
+      setNotifications: (notifications) => set({ notifications }),
+      markAsRead: (id) =>
+        set((state) =>
+          state.readIds.includes(id) ? state : { readIds: [...state.readIds, id] },
+        ),
+      markAllAsRead: () =>
+        set((state) => ({
+          readIds: Array.from(
+            new Set([...state.readIds, ...state.notifications.map((n) => n.id)]),
+          ),
+        })),
+      unreadCount: () => {
+        const { notifications, readIds } = get();
+        const read = new Set(readIds);
+        return notifications.filter((n) => !read.has(n.id)).length;
+      },
+    }),
+    {
+      name: 'bazaar-notification-centre',
+      // Fill in any keys added after a user's state was first persisted.
+      merge: (persisted, current) => {
+        const p = persisted as Partial<NotificationCentreState> | undefined;
+        return {
+          ...current,
+          notifications: p?.notifications ?? [],
+          readIds: p?.readIds ?? [],
+        };
+      },
+    },
+  ),
+);

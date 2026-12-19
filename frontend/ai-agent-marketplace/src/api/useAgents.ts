@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useStellar } from '@/contexts/StellarContext';
 import { PAGE_SIZE, getNextPageParam } from '@/hooks/useProfile';
+import { useNotificationStore, type Notification } from '@/stores/notificationStore';
 import type { Agent, Job, Review } from '@/lib/types';
 import { queryKeys, STALE_TIME } from './queryKeys';
 

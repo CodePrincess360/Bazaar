@@ -31,6 +31,7 @@ const AdminConsole = lazy(() => import('./pages/AdminConsole').then((m) => ({ de
 const VerifierConsole = lazy(() =>
   import('./pages/VerifierConsole').then((m) => ({ default: m.VerifierConsole })),
 );
+const Leaderboard = lazy(() => import('./pages/Leaderboard').then((m) => ({ default: m.Leaderboard })));
 
 const Loading = () => (
   <div className="flex h-screen items-center justify-center">
@@ -153,6 +154,11 @@ function App() {
           <Route path="/verifier" element={
             <RouteShell name="/verifier">
               <VerifierConsole />
+            </RouteShell>
+          } />
+          <Route path="/leaderboard" element={
+            <RouteShell name="/leaderboard">
+              <Leaderboard />
             </RouteShell>
           } />
           <Route path="*" element={

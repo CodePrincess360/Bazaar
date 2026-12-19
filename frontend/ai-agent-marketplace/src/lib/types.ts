@@ -429,3 +429,58 @@ export interface ComplianceConfig {
   /** Whether the compliance check is enforced. */
   enabled: boolean;
 }
+
+/** The kinds of contract events surfaced in the in-app notification centre. */
+export type NotificationKind =
+  | 'bid'
+  | 'acceptance'
+  | 'deliverable'
+  | 'dispute';
+
+/**
+ * A single in-app notification derived from a contract event for the
+ * connected address. `read` is persisted locally (e.g. localStorage) so the
+ * unread count survives reloads.
+ */
+export interface Notification {
+  /** Stable identifier for the notification (e.g. tx hash + event index). */
+  id: string;
+  /** Category of the underlying contract event. */
+  kind: NotificationKind;
+  /** Short headline shown in the notification list. */
+  title: string;
+  /** Longer human-readable description of the event. */
+  message: string;
+  /** In-app route to navigate to when the notification is clicked. */
+  link: string;
+  /** Unix timestamp (seconds) the event occurred. */
+  timestamp: number;
+  /** Whether the notification has been marked as read. */
+  read: boolean;
+}
+
+/** Supported time ranges for the agent leaderboard filter. */
+export type LeaderboardTimeRange = '7d' | '30d' | '90d' | 'all';
+
+/**
+ * A single row in the agent leaderboard, aggregating reputation, volume and
+ * category information for one agent.
+ */
+export interface LeaderboardEntry {
+  /** Agent id on-chain. */
+  agentId: number;
+  /** Agent owner address. */
+  agent: string;
+  /** Display name of the agent. */
+  name: string;
+  /** Reputation score (higher is better). */
+  reputation: number;
+  /** Total volume transacted, in raw token base units. */
+  volume: number;
+  /** Number of completed jobs contributing to the entry. */
+  completedJobs: number;
+  /** Primary category / skill the agent is ranked under. */
+  category: string;
+  /** Optional avatar image URL (`ipfs://` or `https://`). */
+  avatar?: string;
+}
