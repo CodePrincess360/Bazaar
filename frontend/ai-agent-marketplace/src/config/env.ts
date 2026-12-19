@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import testnetDeployment from '../../../deployments/testnet.json';
+import futurenetDeployment from '../../../deployments/futurenet.json';
+import mainnetDeployment from '../../../deployments/mainnet.json';
+
 /**
  * Build-time environment configuration.
  *
@@ -7,9 +11,57 @@ import { z } from 'zod';
  * Used as the default contract config when no `stellar-contract-config` entry
  * exists in localStorage (see contexts/StellarContext.tsx).
  *
+ * Network-derived defaults (contract id, wasm hash, deploy ledger) are read
+ * from the committed deployment registry at `deployments/<network>.json`.
+ * Explicit VITE_* env vars always take precedence over registry values.
+ *
  * Validation is fail-fast: `loadEnvConfig()` throws an `EnvConfigError` with a
  * readable message listing every invalid/missing variable.
  */
+
+/** Shape of a committed `deployments/<network>.json` registry entry. */
+export interface DeploymentRegistryEntry {
+  network: string;
+  contractId: string;
+  wasmHash: string;
+  deployLedger: number;
+}
+
+/** Supported networks in the deployment registry. */
+export type DeploymentNetwork = 'testnet' | 'futurenet' | 'mainnet';
+
+/** Static map of network -> committed deployment registry entry. */
+export const DEPLOYMENT_REGISTRY: Record<DeploymentNetwork, DeploymentRegistryEntry> = {
+  testnet: testnetDeployment as DeploymentRegistryEntry,
+  futurenet: futurenetDeployment as DeploymentRegistryEntry,
+  mainnet: mainnetDeployment as DeploymentRegistryEntry,
+};
+
+/** Default network used when VITE_STELLAR_NETWORK is unset or unrecognized. */
+export const DEFAULT_DEPLOYMENT_NETWORK: DeploymentNetwork = 'testnet';
+
+/** Resolve the registry entry for a network name, falling back to the default. */
+export function getDeploymentRegistryEntry(
+  network: unknown = import.meta.env?.VITE_STELLAR_NETWORK,
+): DeploymentRegistryEntry {
+  const key = typeof network === 'string' ? network.trim().toLowerCase() : '';
+  if (key === 'testnet' || key === 'futurenet' || key === 'mainnet') {
+    return DEPLOYMENT_REGISTRY[key];
+  }
+  return DEPLOYMENT_REGISTRY[DEFAULT_DEPLOYMENT_NETWORK];
+}
+
+/** Treat unset / empty-string env values as absent so registry defaults apply. */
+function withRegistryDefaults(raw: Record<string, unknown>): Record<string, unknown> {
+  const entry = getDeploymentRegistryEntry(raw.VITE_STELLAR_NETWORK);
+  const isEmpty = (value: unknown) =>
+    value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+
+  return {
+    ...raw,
+    ...(isEmpty(raw.VITE_CONTRACT_ID) ? { VITE_CONTRACT_ID: entry.contractId } : {}),
+  };
+}
 
 const contractId = z
   .string()
@@ -128,6 +180,7 @@ export const envSchema = z.object({
   VITE_RPC_URL: rpcUrl,
   VITE_NETWORK_PASSPHRASE: networkPassphrase,
   VITE_USDC_CONTRACT_ID: contractId,
+  VITE_STELLAR_NETWORK: z.string().trim().optional(),
   VITE_REPORT_ABUSE_ENDPOINT: optionalHttpUrl,
   VITE_REPORT_ABUSE_EMAIL: optionalEmail,
   VITE_SITE_URL: optionalHttpUrl,
@@ -154,7 +207,7 @@ export class EnvConfigError extends Error {
 
 /** Parse a raw env bag (defaults to `import.meta.env`). Throws `EnvConfigError`. */
 export function parseEnvConfig(raw: Record<string, unknown> = import.meta.env): EnvConfig {
-  const result = envSchema.safeParse(raw);
+  const result = envSchema.safeParse(withRegistryDefaults(raw));
   if (!result.success) {
     const issues = result.error.issues.map((issue) => {
       const key = issue.path.join('.') || '(root)';
@@ -171,6 +224,16 @@ let cached: EnvConfig | null = null;
 export function loadEnvConfig(): EnvConfig {
   if (!cached) cached = parseEnvConfig();
   return cached;
+}
+
+/**
+ * Deployment registry entry for the active network (from VITE_STELLAR_NETWORK,
+ * falling back to the default network). Never throws.
+ */
+export function getDeploymentConfig(
+  raw: Record<string, unknown> = import.meta.env,
+): DeploymentRegistryEntry {
+  return getDeploymentRegistryEntry(raw.VITE_STELLAR_NETWORK);
 }
 
 /** Non-throwing variant for UI code that renders an error screen. */
