@@ -31,6 +31,48 @@ Phased rollout for real-funds USDC on the AI Agent Marketplace.
 - [ ] Monitoring and escrow reconciliation jobs green for 30 days
 - [ ] Go/no-go checklist signed by admin multisig
 
+## Reproducible WASM build & release hash verification
+
+Every tagged release publishes a deterministic WASM artifact and its SHA-256 hash so
+users can confirm that the deployed bytecode matches the tagged source (#270).
+
+**Pinned toolchain**
+
+- Rust `1.81.0` (with the `wasm32-unknown-unknown` target)
+- `binaryen` `version_115` (provides `wasm-opt`)
+
+**Build commands**
+
+```bash
+rustup toolchain install 1.81.0 --profile minimal
+rustup target add wasm32-unknown-unknown --toolchain 1.81.0
+
+cargo +1.81.0 build --locked --release --target wasm32-unknown-unknown
+wasm-opt -Oz \
+  target/wasm32-unknown-unknown/release/<contract>.wasm \
+  -o <contract>.optimized.wasm
+sha256sum <contract>.optimized.wasm
+```
+
+The same steps run inside the containerised build in CI, so the resulting hash is
+stable across machines.
+
+**Where the hash is published**
+
+Each GitHub Release lists the optimized `.wasm` artifact and its SHA-256 hash in the
+release assets and release notes.
+
+**Verifying a deployment**
+
+1. Check out the release tag: `git checkout <tag>`.
+2. Rebuild using the pinned toolchain and commands above.
+3. Compute the hash of your local artifact: `sha256sum <contract>.optimized.wasm`.
+4. Compare it with the hash published in the GitHub Release notes/assets.
+5. Fetch the on-chain WASM for the deployed contract and hash it:
+   `stellar contract fetch --id <contract-id> --out deployed.wasm && sha256sum deployed.wasm`.
+6. All three hashes (local build, release notes, on-chain) must match. Any mismatch
+   means the deployed bytecode does not correspond to the tagged source.
+
 ## Mainnet issue checklist
 
 | Issue | Topic |
@@ -46,38 +88,4 @@ Phased rollout for real-funds USDC on the AI Agent Marketplace.
 | #163 | Treasury address |
 | #164 | Admin multisig |
 | #176 | Security disclosure policy |
-
-## TTL policy
-
-Persistent contract entries are subject to Soroban ledger-entry TTLs. Expiry must never lose live jobs or escrows, and must never break aggregate counters.
-
-### Default TTL
-
-- Newly created entries (jobs, escrows, bids, profiles) are written with the contract's default TTL, expressed in ledgers.
-- The default TTL is intentionally short relative to the maximum allowed TTL so that abandoned entries can be reclaimed without manual intervention.
-
-### Bump thresholds
-
-- Any entry that is still live is bumped when its remaining TTL falls below the bump threshold (a fraction of the default TTL).
-- Bumping extends the entry back to the default TTL; it is a no-op when the remaining TTL is already above the threshold.
-- Bumps are applied lazily on the operations that touch the entry, so no keeper or cron job is required.
-
-### Entries bumped by live operations
-
-The following operations bump the entries they depend on, so active work never expires:
-
-- Creating or updating a job (including status transitions such as accept, submit, and approve).
-- Funding, releasing, or refunding an escrow.
-- Placing, updating, or withdrawing a bid on an open job.
-- Any read-modify-write of a profile or reputation record.
-
-### Entries that may expire
-
-- Records belonging to **finished** jobs (completed, cancelled, or expired) are not bumped and may expire once their TTL elapses.
-- Aggregate counters (job counts, escrow totals, reputation scores) are stored independently of per-job records, so expiry of a finished-job record does not change any aggregate.
-- Expiry of a finished-job record is therefore safe: it only removes historical detail, never live funds or in-flight work.
-
-### Tests
-
-- Contract tests advance the ledger past the default TTL and assert that bumped entries survive while unbumped entries are removed.
-- Tests assert that finished-job records may expire without changing aggregate values.
+| #270 | Reproducible WASM build & published release hash (see above) |

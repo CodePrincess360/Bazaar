@@ -42,6 +42,55 @@ import type {
   Review,
 } from './types';
 
+/** Kinds of contract events surfaced in the in-app notification centre. */
+export type MarketplaceEventType =
+  | 'BidPlaced'
+  | 'BidAccepted'
+  | 'DeliverableSubmitted'
+  | 'DisputeRaised';
+
+/** A decoded, address-relevant marketplace contract event. */
+export interface MarketplaceEvent {
+  /** Stable id for de-duplication / read-state persistence. */
+  id: string;
+  type: MarketplaceEventType;
+  /** Ledger sequence the event was emitted in. */
+  ledger: number;
+  /** ISO timestamp of the ledger close (when available). */
+  timestamp: string;
+  /** Job the event relates to (when applicable). */
+  jobId: number | null;
+  /** Dispute the event relates to (when applicable). */
+  disputeId: number | null;
+  /** Address that triggered the event (when available). */
+  actor: string | null;
+  /** Address the event is relevant to (the queried address). */
+  address: string;
+  /** Raw topic/event name as emitted by the contract. */
+  contractEvent: string;
+}
+
+/** Minimal shape of a Stellar RPC `getEvents` response entry. */
+export interface RawContractEvent {
+  type?: string;
+  ledger?: number;
+  ledgerClosedAt?: string;
+  contractId?: string;
+  id?: string;
+  pagingToken?: string;
+  topic?: unknown[];
+  value?: unknown;
+  inSuccessfulContractCall?: boolean;
+}
+
+/** Fetches raw contract events for the marketplace contract. */
+export type FetchEventsFn = (params: {
+  contractId: string;
+  startLedger?: number;
+  cursor?: string;
+  limit?: number;
+}) => Promise<{ events: RawContractEvent[]; latestLedger?: number; cursor?: string }>;
+
 export type InvokeFn = (
   method: string,
   ...args: xdr.ScVal[]
@@ -543,6 +592,130 @@ function mapAttestation(raw: Native): Attestation {
     revoked: toBool(raw.revoked),
   };
 }
+
+// ── contract event decoding ───────────────────────────────────────────────────
+/** Map a contract event name (snake_case or PascalCase) to a notification type. */
+function normalizeEventType(name: string): MarketplaceEventType | null {
+  const key = name.replace(/[^a-zA-Z]/g, '').toLowerCase();
+  switch (key) {
+    case 'bidplaced':
+    case 'bidplacedevent':
+      return 'BidPlaced';
+    case 'bidaccepted':
+    case 'bidacceptedevent':
+      return 'BidAccepted';
+    case 'deliverablesubmitted':
+    case 'deliverablesubmittedevent':
+      return 'DeliverableSubmitted';
+    case 'disputeraised':
+    case 'disputeraisedevent':
+      return 'DisputeRaised';
+    default:
+      return null;
+  }
+}
+
+/** Decode a single ScVal topic/value into a native JS value, tolerating failures. */
+function decodeScValSafe(v: unknown): Native {
+  if (v === null || v === undefined) return null;
+  try {
+    if (v instanceof xdr.ScVal) return scValToNative(v);
+  } catch {
+    // fall through
+  }
+  return v;
+}
+
+/** Extract the event name from the first topic (Symbol/String). */
+function eventNameFromTopics(topics: unknown[]): string {
+  for (const t of topics) {
+    const decoded = decodeScValSafe(t);
+    if (typeof decoded === 'string' && decoded.length > 0) return decoded;
+    if (Array.isArray(decoded)) {
+      const s = enumVal(decoded);
+      if (s) return s;
+    }
+  }
+  return '';
+}
+
+/** Extract an address-like string from a decoded value. */
+function asAddress(v: Native): string | null {
+  if (typeof v === 'string' && v.length > 0) return v;
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const maybe = (v as Native).address ?? (v as Native).account;
+    if (typeof maybe === 'string') return maybe;
+  }
+  return null;
+}
+
+/**
+ * Decode a raw RPC contract event into a typed `MarketplaceEvent` when it is
+ * one of the notification-relevant event kinds. Returns `null` otherwise.
+ */
+function decodeMarketplaceEvent(
+  raw: RawContractEvent,
+  address: string,
+): MarketplaceEvent | null {
+  const topics = Array.isArray(raw.topic) ? raw.topic : [];
+  const name = eventNameFromTopics(topics);
+  const type = normalizeEventType(name);
+  if (!type) return null;
+
+  const decodedTopics = topics.map(decodeScValSafe);
+  const value = decodeScValSafe(raw.value);
+
+  // Collect candidate ids/addresses from both topics and the event payload.
+  const candidates: Native[] = [...decodedTopics.slice(1)];
+  if (Array.isArray(value)) candidates.push(...value);
+  else if (value && typeof value === 'object') {
+    candidates.push(...Object.values(value as Record<string, Native>));
+  } else if (value !== null && value !== undefined) {
+    candidates.push(value);
+  }
+
+  let jobId: number | null = null;
+  let disputeId: number | null = null;
+  let actor: string | null = null;
+
+  // Prefer explicitly named fields when the payload is a struct.
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const obj = value as Record<string, Native>;
+    if (obj.job_id !== undefined) jobId = toNum(obj.job_id);
+    if (obj.dispute_id !== undefined) disputeId = toNum(obj.dispute_id);
+    actor = asAddress(obj.agent) ?? asAddress(obj.client) ?? asAddress(obj.submitter) ?? null;
+  }
+
+  for (const c of candidates) {
+    const a = asAddress(c);
+    if (a && !actor) actor = a;
+    if (jobId === null && (typeof c === 'number' || typeof c === 'bigint')) {
+      jobId = toNum(c);
+    }
+  }
+
+  // Dispute events carry a dispute id; fall back to the job id when absent.
+  if (type === 'DisputeRaised' && disputeId === null && jobId !== null) {
+    disputeId = jobId;
+  }
+
+  const id =
+    raw.id ??
+    raw.pagingToken ??
+    `${raw.ledger ?? 0}:${name}:${jobId ?? disputeId ?? 0}:${raw.ledgerClosedAt ?? ''}`;
+
+  return {
+    id: String(id),
+    type,
+    ledger: toNum(raw.ledger),
+    timestamp: raw.ledgerClosedAt ?? '',
+    jobId,
+    disputeId,
+    actor,
+    address,
+    contractEvent: name,
+  };
+}
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 // ── amount formatting ─────────────────────────────────────────────────────────
@@ -572,6 +745,8 @@ export class MarketplaceClient {
   constructor(
     private invokeContract: InvokeFn,
     private sendTx?: SendFn,
+    private fetchEvents?: FetchEventsFn,
+    private contractId?: string,
   ) {}
 
   /** Invoke a read method and return its `scValToNative` result. */
@@ -1123,6 +1298,71 @@ export class MarketplaceClient {
   // ── stats ──────────────────────────────────────────────────────────────────
   async getPlatformStats(): Promise<PlatformStats> {
     return mapPlatformStats(await this.call('get_platform_stats'));
+  }
+
+  // ── contract events (notification centre) ──────────────────────────────────
+  /**
+   * Fetch and decode marketplace contract events relevant to `address`
+   * (bid placed, bid accepted, deliverable submitted, dispute raised).
+   *
+   * Requires the client to be constructed with a `fetchEvents` implementation
+   * (backed by Stellar RPC `getEvents`) and a `contractId`. Returns an empty
+   * list when event fetching is unavailable.
+   */
+  async getEventsForAddress(
+    address: string,
+    options: { startLedger?: number; cursor?: string; limit?: number } = {},
+  ): Promise<MarketplaceEvent[]> {
+    if (!this.fetchEvents || !this.contractId) return [];
+    const { events } = await this.fetchEvents({
+      contractId: this.contractId,
+      startLedger: options.startLedger,
+      cursor: options.cursor,
+      limit: options.limit ?? 100,
+    });
+    const out: MarketplaceEvent[] = [];
+    for (const raw of events ?? []) {
+      if (raw.inSuccessfulContractCall === false) continue;
+      const decoded = decodeMarketplaceEvent(raw, address);
+      if (!decoded) continue;
+      // Keep events that mention the address as actor, or that relate to a job
+      // the address is party to (the caller can further filter by ownership).
+      if (decoded.actor && decoded.actor !== address) {
+        // Still include when the address appears anywhere in the raw payload.
+        const mentions = JSON.stringify(raw).includes(address);
+        if (!mentions) continue;
+      }
+      out.push(decoded);
+    }
+    return out;
+  }
+
+  // ── leaderboard helpers ────────────────────────────────────────────────────
+  /**
+   * Fetch a page of agents for the leaderboard. Returns agents along with the
+   * reputation / volume fields needed for sorting. Stops early when a page is
+   * short, so callers can request a large `limit` in one shot.
+   */
+  async getLeaderboardAgents(
+    offset = 0,
+    limit = 50,
+  ): Promise<Agent[]> {
+    const page = await this.getAllAgents(offset, limit);
+    return page.filter((a) => a.isActive || a.totalJobsCompleted > 0);
+  }
+
+  /** Fetch all agents up to `maxAgents` by paging through `getAllAgents`. */
+  async getAllAgentsPaged(pageSize = 50, maxAgents = 500): Promise<Agent[]> {
+    const out: Agent[] = [];
+    let offset = 0;
+    while (out.length < maxAgents) {
+      const page = await this.getAllAgents(offset, pageSize);
+      if (page.length === 0) break;
+      out.push(...page);
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
+    return out.slice(0, maxAgents);
   }
 
   // ── convenience: resolve ids -> full records ────────────────────────────────
