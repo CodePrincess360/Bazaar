@@ -3482,13 +3482,22 @@ impl AiAgentMarketplace {
 }
 
 #[cfg(test)]
-mod test;
+mod test_support;
+
+#[cfg(test)]
+mod agents_test;
+
+#[cfg(test)]
+mod jobs_test;
+
+#[cfg(test)]
+mod bids_test;
+
+#[cfg(test)]
+mod admin_test;
 
 #[cfg(test)]
 mod budget_test;
-
-#[cfg(test)]
-mod test_support;
 
 #[cfg(test)]
 mod negative_update_agent_test;
@@ -3504,3 +3513,15 @@ mod negative_cancel_job_test;
 
 #[cfg(test)]
 mod bid_expiry_test;
+
+#[cfg(test)]
+mod treasury_test;
+
+#[cfg(test)]
+mod upgrade_test;
+
+#[cfg(test)]
+mod stress_test;
+
+#[cfg(test)]
+mod failure_atomicity_test;
